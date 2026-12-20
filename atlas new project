@@ -75641,14 +75641,74 @@ local AZ_HIDDEN_TREASURE_WAYPOINTS = {
 }
 
 local AZ_RARE_EGG_ICONS = {
-	["1471850677"] = true, -- Diamond Egg
-	["1471849394"] = true, -- Gold Egg
 	["2007771339"] = true, -- Star Egg
 	["4520739302"] = true, -- Mythic Egg
+	["1471850677"] = true, -- Diamond Egg
+	["1471849394"] = true, -- Gold Egg
+	["1987255318"] = true, -- Gifted Gold Egg
 	["1987257040"] = true, -- Gifted Diamond Egg
 	["6134473023"] = true, -- Gifted Mythic Egg
 	["2028603146"] = true, -- Star Treat
 }
+
+-- Dynamic Fast-Tween texture IDs mapped from craft material keys (exact IDs from TRoLas/Kaitun)
+local AZ_MATERIAL_FAST_TWEEN_IDS = {
+	TropicalDrink = "3835877932",
+	SuperSmoothie = "5144657109",
+	PurplePotion = "4935580111",
+	LoadedDice = "8055428094",
+	CausticWax = "8277781666",
+	SwirledWax = "8277783113",
+	Turpentine = "8310376128",
+	Neonberry = "4483267595",
+	CloudVial = "3030569073",
+	BlueExtract = "2495936060",
+	RedExtract = "2495935291",
+	StarJelly = "2319943273",
+	MagicBean = "2529092020",
+	Enzymes = "2584584968",
+	Glitter = "2542899798",
+	Glue = "2504978518",
+	Oil = "2545746569",
+}
+
+function AtlasAZ:SyncFastTweenRares()
+	if not (cfg and cfg.kaitun and cfg.kaitun.enabled) then return end
+	if cfg.detected then
+		cfg.detected.fastraretween = true
+	end
+	if not state then return end
+	if type(state.rares) ~= "table" then
+		state.rares = {}
+	end
+	-- 1. Always keep Star Egg, Mythic Egg, Diamond Egg, Gold Egg, Gifted Eggs, Star Treat enabled
+	for iconId in pairs(AZ_RARE_EGG_ICONS) do
+		state.rares[iconId] = true
+	end
+	-- 2. Dynamically enable fast-tween for currently missing craft materials, revert when satisfied
+	self.dynamicFastTweenIds = self.dynamicFastTweenIds or {}
+	local wantedNow = {}
+	if AtlasAZ_CraftPlanner and type(AtlasAZ_CraftPlanner.missingMaterials) == "table" then
+		for mat, amt in pairs(AtlasAZ_CraftPlanner.missingMaterials) do
+			local iconId = AZ_MATERIAL_FAST_TWEEN_IDS[mat]
+			if iconId and (tonumber(amt) or 0) > 0 then
+				wantedNow[iconId] = mat
+				if not state.rares[iconId] then
+					state.rares[iconId] = true
+					self.dynamicFastTweenIds[iconId] = mat
+				end
+			end
+		end
+	end
+	for iconId in pairs(self.dynamicFastTweenIds) do
+		if not wantedNow[iconId] then
+			if not AZ_RARE_EGG_ICONS[iconId] then
+				state.rares[iconId] = nil
+			end
+			self.dynamicFastTweenIds[iconId] = nil
+		end
+	end
+end
 
 function AtlasAZ:RunHiddenTreasures(data, totalBees)
 	if self.collectingTreasures or self.equippingGear then return end
@@ -75877,6 +75937,7 @@ function AtlasAZ:Step()
 	self:EnsureHiveSlotsAndEggs(data, totalBees, emptyCell, targetTpl)
 	self:EquipBestGear(data, targetTpl, false)
 	self:RunGearAndCraftStep(data)
+	self:SyncFastTweenRares()
 	self:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl)
 	self:RunMaterialServerHop(data)
 	self:RunEventBeesAndTranslator(data, cells, totalBees)
