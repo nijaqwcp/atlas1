@@ -78839,7 +78839,7 @@ end
 				end
 			end, "kaitun", "enabled", { Tooltip = "All-in-one A-Z: Claim Hive, Buy/Equip Best Gear, Craft, Roll, Gift, Level, Adaptive Config." })
 
-			azFolder.AddDropdown("Select Team / Role", AtlasAZ.teamList, cfg.kaitun.team or "Auto Detect", function(val)
+			azFolder.AddDropdown("Select Team / Role", AtlasAZ.teamList, nil, function(val)
 				cfg.kaitun.team = val
 				cfg.kaitun.autoSwitchGuide = true
 				if AtlasAZ then
@@ -78848,7 +78848,7 @@ end
 					AtlasAZ.lastAdaptiveCfgCheck = 0
 					AtlasAZ.lastEquipCheck = 0
 				end
-			end)
+			end, "kaitun", "team")
 
 			-- Only essential switches that users actually toggle
 			azFolder.AddSwitch("Auto Server Hop for Materials", nil, "kaitun", "autoMaterialHop")
