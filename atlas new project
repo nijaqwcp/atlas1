@@ -76971,11 +76971,20 @@ function AtlasAZ_BrickBuffs:Start()
 				local started = tick()
 				while self.running and not self:HasBuff(def.icon) and (tick() - started) < 15 do
 					local entry = buttons and buttons:FindFirstChild(btnName)
-					local btn = entry and entry:FindFirstChild("Button")
+					local btn = entry and entry:FindFirstChild("Button", true)
 					if btn then
-						self:Teleport(btn.CFrame + Vector3.new(0, 3, 0))
+						local char = localPlayer and localPlayer.Character
+						local root = char and char:FindFirstChild("HumanoidRootPart")
+						local yOff = root and (root.Size.Y / 2 + 0.5) or 3
+						self:Teleport(CFrame.new(btn.Position + Vector3.new(0, yOff, 0)))
+						if root and type(firetouchinterest) == "function" then
+							pcall(function()
+								firetouchinterest(root, btn, 0)
+								firetouchinterest(root, btn, 1)
+							end)
+						end
 					end
-					task.wait(0.5)
+					task.wait(0.35)
 				end
 
 				self.buying = false
