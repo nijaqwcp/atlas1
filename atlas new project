@@ -9547,8 +9547,8 @@ do
 			error("return", 0)
 		end
 
-		if cfg.vars.tweenspeed > 40 then
-			cfg.vars.tweenspeed = 40
+		if cfg.vars.tweenspeed > 140 then
+			cfg.vars.tweenspeed = 140
 		elseif cfg.vars.tweenspeed < 1 then
 			cfg.vars.tweenspeed = 1
 		end
@@ -80705,12 +80705,12 @@ rbcUpgradeFolder.AddSwitch("Auto Upgrade Thông Minh", nil, "rbc", "smartupgrade
 				local walkSpeedSlider = nil
 				local multiplierSlider = nil
 
-				if cfg.vars.walkspeed > 90 then
-					cfg.vars.walkspeed = 90
+				if cfg.vars.walkspeed > 140 then
+					cfg.vars.walkspeed = 140
 				end
 
-				if cfg.vars.tweenspeed > 40 then
-					cfg.vars.tweenspeed = 40
+				if cfg.vars.tweenspeed > 140 then
+					cfg.vars.tweenspeed = 140
 				end
 
 				Movement.AddSwitch("Enable Walk Speed", function(enabled)
@@ -80757,7 +80757,7 @@ rbcUpgradeFolder.AddSwitch("Auto Upgrade Thông Minh", nil, "rbc", "smartupgrade
 					end
 				end, "vars", "walkdynamic")
 
-				walkSpeedSlider = Movement.AddSlider("Walk Speed", nil, 30, 90, "vars", "walkspeed", { Left = true })
+				walkSpeedSlider = Movement.AddSlider("Walk Speed", nil, 30, 140, "vars", "walkspeed", { Left = true })
 				multiplierSlider = Movement.AddSlider("Walk Speed Multiplier", nil, 1, 2, "vars", "walkspeed2", { Left = true, Decimal = true })
 
 				tweenSpeedSlider = Movement.AddSlider("Tween Speed", function()
@@ -80769,7 +80769,7 @@ rbcUpgradeFolder.AddSwitch("Auto Upgrade Thông Minh", nil, "rbc", "smartupgrade
 							threads:Add("Autofarm", autofarmLoop)
 						end
 					end
-				end, 1, 40, "vars", "tweenspeed", { Left = true })
+				end, 1, 140, "vars", "tweenspeed", { Left = true })
 
 				Movement.AddLabel("Walk speeds above 70 and tween speeds above 12 are risky")
 				Movement.AddLabel("If your character is sliding or stuck on ledges change it")
