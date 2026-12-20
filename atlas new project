@@ -282,6 +282,7 @@ local cfg = {
 		altSkipWastefulGear = true,
 		commandoLeechMode = false,
 		autoBrickBuffs = false,
+		brickBuffTarget = "All 4 (Pizza)",
 		altWealthClock5 = true,
 		altGlueDispenser20 = true,
 		altViciousCrab = true,
@@ -76805,19 +76806,25 @@ function AtlasAZ_BrickBuffs:Start()
 		end
 	end)
 
-	-- Buff buyer & progress loop (skips only buffs that are actually active)
+	-- Buff buyer & progress loop (respects user's selected stop target!)
 	task.spawn(function()
-		local totalCost = 0
-		for _, def in ipairs(self.buffDefs) do
-			totalCost = totalCost + def.cost
+		local function getMaxIdx()
+			local t = cfg and cfg.kaitun and cfg.kaitun.brickBuffTarget or "All 4 (Pizza)"
+			if string.find(t, "Bloxiade", 1, true) then return 1 end
+			if string.find(t, "Bloxy Cola", 1, true) then return 2 end
+			if string.find(t, "Chez Burger", 1, true) then return 3 end
+			return #self.buffDefs
 		end
 
 		while self.running do
-			-- Find the first missing buff
+			local maxIdx = getMaxIdx()
+			local totalCost = 0
 			local nextIdx = nil
 			local remaining = 0
 			local bricks = self:GetBricks()
-			for i, def in ipairs(self.buffDefs) do
+			for i = 1, maxIdx do
+				local def = self.buffDefs[i]
+				totalCost = totalCost + def.cost
 				if not self:HasBuff(def.icon) then
 					if not nextIdx then
 						nextIdx = i
@@ -76830,7 +76837,8 @@ function AtlasAZ_BrickBuffs:Start()
 
 			if not nextIdx then
 				self.progress = 100
-				self.status = "All 4 Brick Buffs active!"
+				local targetDef = self.buffDefs[maxIdx]
+				self.status = "Brick Buff target reached (" .. (targetDef and targetDef.name or "All") .. ") -> Resuming!"
 				if AtlasAZ then AtlasAZ.lastAction = self.status end
 				self:Stop(true)
 				break
@@ -80076,6 +80084,9 @@ end
 					end
 				end
 			end, "kaitun", "autoBrickBuffs")
+			azFolder.AddDropdown("Brick Buff Stop At", { "Bloxiade (100)", "Bloxy Cola (200)", "Chez Burger (300)", "All 4 (Pizza)" }, nil, function(val)
+				cfg.kaitun.brickBuffTarget = val
+			end, "kaitun", "brickBuffTarget")
 			azFolder.AddSwitch("Vietnamese UI (Tieng Viet)", nil, "kaitun", "vietnameseUI")
 
 			local azTeamLbl = azFolder.AddLabel("Team: Auto Detect")
