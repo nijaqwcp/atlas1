@@ -44870,6 +44870,7 @@ do
 		end
 
 		handleAmuletPopup = function(blockingGui)
+            if AtlasAZ and AtlasAZ:EvaluateAmuletPopup(blockingGui) then return end
             if state.amuletProgression and state.amuletProgression:TryAccept() then return end
 			local rewardsPopUp = localPlayer.PlayerGui.ScreenGui.RewardsPopUp
 			local text = rewardsPopUp.AmuletFrame.Title.Text
@@ -75406,7 +75407,200 @@ function AtlasAZ:RunSSAPipeline(data, giftedDiscovered, targetTpl)
 	end
 end
 
--- Step K: Smart Sticker Manager (auto-discard junk stacked stickers safely)
+-- Step K: Auto-Compare Old vs New Amulet & Decide Keep or Replace (Guide 1 §1.6)
+local AMULET_RANK_SCORES = {
+	Supreme = 10000,
+	Diamond = 4000,
+	Gold = 2000,
+	Silver = 1000,
+	Bronze = 500,
+}
+
+function AtlasAZ:ScoreAmuletText(text, targetTpl)
+	text = tostring(text or "")
+	local score = 0
+	local color = (targetTpl and targetTpl.color) or "Blue"
+	local wantedPassive = (targetTpl and targetTpl.ssaPassive) or "Pop Star"
+	local wantedAlt = targetTpl and targetTpl.ssaPassiveAlt or nil
+
+	-- Rank score
+	for rankName, pts in pairs(AMULET_RANK_SCORES) do
+		if string.find(text, rankName, 1, true) then
+			if pts > score then score = pts end
+		end
+	end
+
+	-- Passives bonus
+	if wantedPassive and string.find(text, wantedPassive, 1, true) then
+		score = score + 600
+	end
+	if wantedAlt and string.find(text, wantedAlt, 1, true) then
+		score = score + 350
+	end
+	if color == "Blue" then
+		if string.find(text, "Pop Star", 1, true) then score = score + 400 end
+		if string.find(text, "Star Shower", 1, true) then score = score + 220 end
+		if string.find(text, "Guiding Star", 1, true) then score = score + 180 end
+	end
+
+	-- Parse line-by-line numeric stats
+	for line in string.gmatch(text, "[^\r\n]+") do
+		local low = string.lower(line)
+		local num = tonumber(string.match(line, "([%d%.]+)"))
+		if num then
+			if string.find(low, "convert rate", 1, true) then
+				-- Handles both x1.25 and +125% formats
+				if string.find(low, "x", 1, true) and num < 5 then
+					score = score + (num - 1) * 1200
+				else
+					score = score + num * 4
+				end
+			elseif string.find(low, "blue pollen", 1, true) then
+				score = score + num * (color == "Blue" and 3.5 or 0.5)
+			elseif string.find(low, "red pollen", 1, true) then
+				score = score + num * (color == "Red" and 3.5 or 0.5)
+			elseif string.find(low, "white pollen", 1, true) then
+				score = score + num * (color == "White" and 3.5 or 0.5)
+			elseif string.find(low, "bee ability rate", 1, true) then
+				score = score + num * 18
+			elseif string.find(low, "critical chance", 1, true) then
+				score = score + num * 14
+			elseif string.find(low, "super%-crit chance") then
+				score = score + num * (color == "Red" and 20 or 8)
+			elseif string.find(low, "critical power", 1, true) then
+				score = score + num * 1.1
+			elseif string.find(low, "pollen from bubbles", 1, true) then
+				score = score + num * (color == "Blue" and 2.2 or 0.3)
+			elseif string.find(low, "honey per pollen", 1, true) then
+				score = score + num * 4.5
+			elseif string.find(low, "honey from tokens", 1, true) then
+				score = score + num * 0.9
+			elseif string.find(low, "capacity", 1, true) then
+				if string.find(low, "%%", 1) then
+					score = score + num * 2.5
+				else
+					score = score + num * 0.0002
+				end
+			elseif string.find(low, "pollen", 1, true) and not string.find(low, "bee", 1, true) then
+				score = score + num * 5.0
+			elseif string.find(low, "goo", 1, true) then
+				score = score + num * (color == "White" and 2.5 or 0.5)
+			elseif string.find(low, "attack", 1, true) then
+				score = score + num * (color == "Red" and 12 or 3)
+			end
+		end
+	end
+	return score
+end
+
+function AtlasAZ:ExtractFrameText(frame)
+	if not frame then return "" end
+	local parts = {}
+	pcall(function()
+		for _, desc in ipairs(frame:GetDescendants()) do
+			if desc:IsA("TextLabel") and desc.Text and desc.Text ~= "" then
+				table.insert(parts, desc.Text)
+			end
+		end
+	end)
+	return table.concat(parts, "\n")
+end
+
+function AtlasAZ:GetOldAmuletText(titleText, data)
+	local lowTitle = string.lower(tostring(titleText or ""))
+	local key = nil
+	if string.find(lowTitle, "star amulet", 1, true) then key = "Star"
+	elseif string.find(lowTitle, "moon amulet", 1, true) then key = "Moon"
+	elseif string.find(lowTitle, "ant amulet", 1, true) then key = "Ant"
+	elseif string.find(lowTitle, "king beetle", 1, true) then key = "KingBeetle"
+	elseif string.find(lowTitle, "stick bug", 1, true) then key = "StickBug"
+	elseif string.find(lowTitle, "shell amulet", 1, true) then key = "Shell"
+	elseif string.find(lowTitle, "cog amulet", 1, true) then key = "Cog"
+	end
+	if not key then return nil, nil end
+
+	-- Prefer live Equipped Amulet UI description if available, else format from cache
+	local amulets = data and data.Amulets
+	local oldObj = type(amulets) == "table" and amulets[key] or nil
+	if not oldObj then return "", key end
+	if type(oldObj) == "string" then return oldObj, key end
+
+	local lines = {}
+	if oldObj.Type or oldObj.Name then table.insert(lines, tostring(oldObj.Type or oldObj.Name)) end
+	if type(oldObj.Passives) == "table" then
+		for _, p in pairs(oldObj.Passives) do table.insert(lines, tostring(p)) end
+	end
+	if oldObj.Passive then table.insert(lines, tostring(oldObj.Passive)) end
+	if type(oldObj.Mods) == "table" and gameApi and gameApi.Amulets then
+		local okD, desc = pcall(secureCall, gameApi.Amulets, oldObj.Mods)
+		if okD and desc then
+			table.insert(lines, tostring(desc))
+		end
+	end
+	if #lines == 0 then
+		pcall(function()
+			for k, v in pairs(oldObj) do
+				table.insert(lines, tostring(k) .. " " .. tostring(v))
+			end
+		end)
+	end
+	return table.concat(lines, "\n"), key
+end
+
+function AtlasAZ:EvaluateAmuletPopup(blockingGui)
+	if not (cfg and cfg.kaitun and cfg.kaitun.enabled and cfg.kaitun.autoAmulets) then return false end
+	local pg = localPlayer and localPlayer:FindFirstChildOfClass("PlayerGui")
+	local sg = pg and pg:FindFirstChild("ScreenGui")
+	local pop = sg and sg:FindFirstChild("RewardsPopUp")
+	if not (pop and pop.Visible) then return false end
+	local aFrame = pop:FindFirstChild("AmuletFrame")
+	if not aFrame then return false end
+	local titleObj = aFrame:FindFirstChild("Title")
+	local titleText = titleObj and titleObj.Text or ""
+	if not string.find(string.lower(titleText), "amulet", 1, true) then return false end
+
+	local okData, data = pcall(function() return gameApi:Cache() end)
+	if not okData then data = nil end
+
+	local oldText, amuletKey = self:GetOldAmuletText(titleText, data)
+	if not amuletKey then return false end
+
+	local newText = self:ExtractFrameText(aFrame)
+	local targetTpl = self:GetTargetTemplate()
+	local oldScore = (oldText and oldText ~= "") and self:ScoreAmuletText(oldText, targetTpl) or -1
+	local newScore = self:ScoreAmuletText(newText, targetTpl)
+
+	local shouldReplace = (oldScore < 0) or (newScore > oldScore)
+	if shouldReplace then
+		self.lastAction = string.format("Amulet %s: REPLACE (new %.0f > old %.0f)", amuletKey, newScore, math.max(0, oldScore))
+		local qBox = sg:FindFirstChild("QuestionBox")
+		local yesBtn = pop:FindFirstChild("YesButton")
+		local t0 = os.clock()
+		while yesBtn and (not qBox or not qBox.Visible) and pop.Visible and (os.clock() - t0) < 2 do
+			pcall(function() input:pressButton(yesBtn, true, true) end)
+			task.wait(0.05)
+		end
+		if qBox and qBox.Visible and qBox:FindFirstChild("Box") and qBox.Box:FindFirstChild("YesButton") then
+			local yes2 = qBox.Box.YesButton
+			local t1 = os.clock()
+			while qBox.Visible and (os.clock() - t1) < 2 do
+				pcall(function() input:pressButton(yes2, true, true) end)
+				task.wait(0.05)
+			end
+		end
+	else
+		self.lastAction = string.format("Amulet %s: KEEP OLD (old %.0f >= new %.0f)", amuletKey, oldScore, newScore)
+		local noBtn = pop:FindFirstChild("NoButton")
+		local t0 = os.clock()
+		while noBtn and (not blockingGui or not blockingGui.Visible) and pop.Visible and (os.clock() - t0) < 2 do
+			pcall(function() input:pressButton(noBtn, true, true) end)
+			task.wait(0.05)
+		end
+	end
+	return true
+end
+
+-- Step L: Smart Sticker Manager (auto-discard junk stacked stickers safely)
 function AtlasAZ:RunStickerManager()
 	if not (cfg and cfg.kaitun and cfg.kaitun.autoStickerManager) then return end
 	local now = os.clock()
