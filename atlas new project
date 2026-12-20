@@ -76422,6 +76422,7 @@ AtlasAZ_BrickBuffs = {
 	lastPos = Vector3.new(-47006, 292, 91),
 	buying = false,
 	savedStates = nil,
+	statCache = nil,
 	buffDefs = {
 		{ name = "Bloxiade", cost = 100, icon = "16290616611" },
 		{ name = "Bloxy Cola", cost = 200, icon = "578766873" },
@@ -76429,6 +76430,21 @@ AtlasAZ_BrickBuffs = {
 		{ name = "Pizza", cost = 500, icon = "14928825735" },
 	},
 }
+
+local function brickSafeCall(fn, ...)
+	local identity = (getthreadidentity and getthreadidentity()) or (getidentity and getidentity())
+	if setthreadidentity then
+		pcall(setthreadidentity, 2)
+	end
+	local ok, result = pcall(fn, ...)
+	if setthreadidentity and identity then
+		pcall(setthreadidentity, identity)
+	end
+	if not ok then
+		return nil
+	end
+	return result
+end
 
 function AtlasAZ_BrickBuffs:IsRunning()
 	return self.running
@@ -76450,6 +76466,13 @@ function AtlasAZ_BrickBuffs:ClearConns()
 		pcall(function() self.lockConn:Disconnect() end)
 		self.lockConn = nil
 	end
+end
+
+function AtlasAZ_BrickBuffs:ClearCaches()
+	self.flowers = setmetatable({}, { __mode = "k" })
+	self.tokens = setmetatable({}, { __mode = "k" })
+	self.matchCache = setmetatable({}, { __mode = "k" })
+	self.missCache = setmetatable({}, { __mode = "k" })
 end
 
 function AtlasAZ_BrickBuffs:StopTween()
@@ -76490,7 +76513,7 @@ function AtlasAZ_BrickBuffs:Teleport(cf)
 end
 
 function AtlasAZ_BrickBuffs:HasBuff(iconId)
-	local ok, res = pcall(function()
+	local res = brickSafeCall(function()
 		local pg = localPlayer and localPlayer:FindFirstChild("PlayerGui")
 		local sg = pg and pg:FindFirstChild("ScreenGui")
 		if not sg then return false end
@@ -76508,10 +76531,20 @@ function AtlasAZ_BrickBuffs:HasBuff(iconId)
 		end
 		return false
 	end)
-	return ok and res or false
+	return res == true
 end
 
 function AtlasAZ_BrickBuffs:GetBricks()
+	-- Prefer live ClientStatCache:Get() (same as original script) so newly picked-up Bricks register immediately
+	if self.statCache then
+		local live = brickSafeCall(function()
+			local st = self.statCache:Get()
+			return st and st.Eggs and tonumber(st.Eggs.Brick) or nil
+		end)
+		if live ~= nil then
+			return live
+		end
+	end
 	local ok, data = pcall(function() return gameApi:Cache() end)
 	if ok and type(data) == "table" and type(data.Eggs) == "table" then
 		return tonumber(data.Eggs.Brick) or 0
@@ -76591,6 +76624,7 @@ function AtlasAZ_BrickBuffs:UnlockArea()
 end
 
 function AtlasAZ_BrickBuffs:WatchWorld()
+	self:ClearCaches()
 	local flowersFolder = workspace:FindFirstChild("Flowers")
 	if flowersFolder then
 		for _, child in ipairs(flowersFolder:GetChildren()) do
@@ -76642,6 +76676,10 @@ function AtlasAZ_BrickBuffs:Stop(returnHome)
 	end
 	if cfg and cfg.kaitun then
 		cfg.kaitun.autoBrickBuffs = false
+	end
+	-- Keep UI checkbox in sync when stopped automatically
+	if controls and controls["Auto Brick Buffs"] and type(controls["Auto Brick Buffs"].Set) == "function" then
+		pcall(function() controls["Auto Brick Buffs"].Set(false) end)
 	end
 	-- Restore everything that was paused so progression resumes seamlessly
 	local saved = self.savedStates
@@ -76700,6 +76738,9 @@ function AtlasAZ_BrickBuffs:Start()
 		if state and state.sproutHop and state.sproutHop.IsActive and state.sproutHop:IsActive() then
 			state.sproutHop:Stop()
 		end
+		if type(stopMovement) == "function" then
+			stopMovement()
+		end
 	end)
 
 	local char = localPlayer and localPlayer.Character
@@ -76710,21 +76751,40 @@ function AtlasAZ_BrickBuffs:Start()
 	self.status = "Starting Brick Buffs..."
 	if AtlasAZ then AtlasAZ.lastAction = self.status end
 
+	-- Resolve LocalCollect and ClientStatCache safely with thread identity 2
+	local localCollect = brickSafeCall(function()
+		return require(ReplicatedStorage:WaitForChild("Collectors"):WaitForChild("LocalCollect"))
+	end)
+	self.statCache = brickSafeCall(function()
+		return require(ReplicatedStorage:WaitForChild("ClientStatCache"))
+	end)
+
 	self:WatchWorld()
 	self:LockArea()
 
-	local localCollect = nil
-	pcall(function()
-		localCollect = require(ReplicatedStorage:WaitForChild("Collectors"):WaitForChild("LocalCollect"))
-	end)
-
-	-- Auto-collect loop
+	-- Auto-collect loop (runs with identity 2 like original script)
 	task.spawn(function()
 		while self.running do
 			if not self.buying and localCollect and localCollect.Run then
-				pcall(function() localCollect.Run() end)
+				brickSafeCall(function()
+					localCollect.Run()
+				end)
 			end
 			task.wait(0.1)
+		end
+	end)
+
+	-- Anti-AFK keep-alive loop
+	task.spawn(function()
+		while self.running do
+			if not self.buying and VirtualUser and workspace.CurrentCamera then
+				pcall(function()
+					VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+					task.wait(0.1)
+					VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+				end)
+			end
+			task.wait(20)
 		end
 	end)
 
@@ -76745,28 +76805,38 @@ function AtlasAZ_BrickBuffs:Start()
 		end
 	end)
 
-	-- Buff buyer & progress loop
+	-- Buff buyer & progress loop (skips only buffs that are actually active)
 	task.spawn(function()
 		local totalCost = 0
-		local startIdx = 1
-		for i, def in ipairs(self.buffDefs) do
+		for _, def in ipairs(self.buffDefs) do
 			totalCost = totalCost + def.cost
-			if self:HasBuff(def.icon) then
-				startIdx = i + 1
-			end
 		end
 
-		local idx = startIdx
 		while self.running do
-			if idx > #self.buffDefs then
+			-- Find the first missing buff
+			local nextIdx = nil
+			local remaining = 0
+			local bricks = self:GetBricks()
+			for i, def in ipairs(self.buffDefs) do
+				if not self:HasBuff(def.icon) then
+					if not nextIdx then
+						nextIdx = i
+						remaining = remaining + math.max(0, def.cost - bricks)
+					else
+						remaining = remaining + def.cost
+					end
+				end
+			end
+
+			if not nextIdx then
+				self.progress = 100
 				self.status = "All 4 Brick Buffs active!"
 				if AtlasAZ then AtlasAZ.lastAction = self.status end
 				self:Stop(true)
 				break
 			end
 
-			local def = self.buffDefs[idx]
-			local bricks = self:GetBricks()
+			local def = self.buffDefs[nextIdx]
 			if bricks >= def.cost then
 				self.buying = true
 				self:StopTween()
@@ -76787,7 +76857,6 @@ function AtlasAZ_BrickBuffs:Start()
 					task.wait(0.5)
 				end
 
-				idx = idx + 1
 				self.buying = false
 				self:Teleport(CFrame.new(self.farmPos) + Vector3.new(0, 5, 0))
 				task.wait(0.4)
@@ -76796,17 +76865,9 @@ function AtlasAZ_BrickBuffs:Start()
 				end
 			end
 
-			local remaining = 0
-			for i = idx, #self.buffDefs do
-				if i == idx then
-					remaining = remaining + math.max(0, self.buffDefs[i].cost - bricks)
-				else
-					remaining = remaining + self.buffDefs[i].cost
-				end
-			end
 			self.progress = totalCost > 0 and math.clamp((totalCost - remaining) / totalCost * 100, 0, 100) or 100
-			if not self.buying and self.buffDefs[idx] then
-				self.status = string.format("Brick Buffs %.0f%% (next: %s %d/%d)", self.progress, self.buffDefs[idx].name, bricks, self.buffDefs[idx].cost)
+			if not self.buying then
+				self.status = string.format("Brick Buffs %.0f%% (next: %s %d/%d)", self.progress, def.name, bricks, def.cost)
 				if AtlasAZ then AtlasAZ.lastAction = self.status end
 			end
 			task.wait(1)
@@ -80006,7 +80067,7 @@ end
 			end, "combat", "vicioushop")
 			azFolder.AddSwitch("Macro With Others (Early Blue)", nil, "kaitun", "macroWithOthers")
 			azFolder.AddSwitch("Commando Chick Leech (Guide 2)", nil, "kaitun", "commandoLeechMode")
-			azFolder.AddSwitch("Auto Brick Buffs (Classic Minigame)", function(val)
+			controls["Auto Brick Buffs"] = azFolder.AddSwitch("Auto Brick Buffs (Classic Minigame)", function(val)
 				if AtlasAZ_BrickBuffs then
 					if val then
 						pcall(function() AtlasAZ_BrickBuffs:Start() end)
