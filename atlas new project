@@ -74826,11 +74826,36 @@ function AtlasAZ:StarHasPassive(starAmulet, wanted)
 	return string.find(raw, wanted, 1, true) ~= nil
 end
 
+-- Exact 29 non-Event, non-Mythic bees in BSS (1 Basic + 9 Rare + 11 Epic + 8 Legendary)
+local BASE_29_SSA_BEES = {
+	"Basic",
+	"Bomber", "Brave", "Bumble", "Cool", "Hasty", "Looker", "Rad", "Rascal", "Stubborn",
+	"Bubble", "Bucko", "Commander", "Demo", "Exhausted", "Fire", "Frosty", "Honey", "Rage", "Riley", "Shocked",
+	"Baby", "Carpenter", "Demon", "Diamond", "Lion", "Music", "Ninja", "Shy",
+}
+
+local MYTHIC_BEES_SET = {
+	Buoyant = true,
+	Tadpole = true,
+	Fuzzy = true,
+	Vector = true,
+	Precise = true,
+	Spicy = true,
+}
+
 local EARLY_GAME_KEEP_BEES = {
 	Buoyant = true, Tadpole = true, Fuzzy = true, Vector = true, Precise = true, Spicy = true,
 	Baby = true, Music = true, Carpenter = true, Bubble = true, Frosty = true,
 	Ninja = true, Diamond = true, Looker = true, Commander = true, Bucko = true, Riley = true,
 }
+
+function AtlasAZ:IsSafeDisposableCell(cell)
+	if not cell then return false end
+	if cell.gifted then return false end
+	if PROTECTED_EVENT_BEES[cell.type] then return false end
+	if MYTHIC_BEES_SET[cell.type] then return false end
+	return true
+end
 
 function AtlasAZ:IsBeeProtected(cell, tpl)
 	if not cell then return true end
@@ -75341,26 +75366,38 @@ function AtlasAZ:RunGiftingStep(data, cells, totalBees)
 	end
 
 	local pick = nil
-	if gBuoy == 0 and uBuoy then
-		pick = uBuoy
-	elseif gTad == 0 and uTad then
-		pick = uTad
-	elseif gFuzzy == 0 and uFuzzy and not (cfg.kaitun.macroWithOthers) then
-		pick = uFuzzy
-	elseif gTad < 5 and uTad then
-		pick = uTad
-	else
+	if self.stage <= 1 then
+		-- Pre-SSA (40/40 Roadmap): ALWAYS gift Event Bees first with Star Treats
+		-- because Event Bees cannot be gifted by Star Eggs or Royal Jelly!
 		for _, evName in ipairs(GUIDE_EVENT_GIFT_ORDER) do
 			if uEvent[evName] then
 				pick = uEvent[evName]
 				break
 			end
 		end
-		if not pick then
-			if uBuoy and (not uTad or gBuoy < gTad * 2) then
-				pick = uBuoy
-			elseif uTad then
-				pick = uTad
+	end
+	if not pick then
+		if gBuoy == 0 and uBuoy then
+			pick = uBuoy
+		elseif gTad == 0 and uTad then
+			pick = uTad
+		elseif gFuzzy == 0 and uFuzzy and not (cfg.kaitun.macroWithOthers) then
+			pick = uFuzzy
+		elseif gTad < 5 and uTad then
+			pick = uTad
+		else
+			for _, evName in ipairs(GUIDE_EVENT_GIFT_ORDER) do
+				if uEvent[evName] then
+					pick = uEvent[evName]
+					break
+				end
+			end
+			if not pick then
+				if uBuoy and (not uTad or gBuoy < gTad * 2) then
+					pick = uBuoy
+				elseif uTad then
+					pick = uTad
+				end
 			end
 		end
 	end
@@ -75518,8 +75555,112 @@ function AtlasAZ:RunSSAPipeline(data, giftedDiscovered, targetTpl)
 			self.ssaStatus = "SSA Rolling for " .. wanted
 		end
 	else
-		self.ssaStatus = string.format("Gifted %d/40 for SSA", giftedDiscovered)
+		self.ssaStatus = self.ssaPlanText or string.format("Gifted %d/40 for SSA", giftedDiscovered)
 	end
+end
+
+-- Step J2: Exact 40/40 Gifted SSA Builder
+--   1. Collect all 29 Gifted base bees (Basic + 9 Rare + 11 Epic + 8 Legendary)
+--   2. HOLD Star Eggs strictly until all 29 base bees are Gifted in hive!
+--      Once 29/29 base bees are Gifted, Star Eggs guarantee NEW Gifted Mythics (31/40+)
+--   3. Auto-hatch Mythic Eggs (from Black Bear quest / drops) on empty or safe non-mythic/non-event/non-gifted cell
+--   4. When spare Honey is available and Basic is not Gifted yet, auto-roll Gifted Basic Bee
+--      NEVER touching Mythic, Event, or Gifted cells!
+function AtlasAZ:Run40SSABuilder(data, cells, giftedCounts, giftedDiscovered, emptyCell)
+	if not (cfg and cfg.kaitun and cfg.kaitun.autoSSAPipeline) then return end
+	if self.stage > 1 then return end
+
+	local eggs = data and data.Eggs or {}
+	local honey = tonumber(data and data.Honey) or 0
+	local starEggs = tonumber(eggs.Star) or 0
+	local mythicEggs = tonumber(eggs.Mythic) or 0
+
+	-- Count how many of the 29 base bees are currently Gifted in hive
+	local baseGifted = 0
+	for _, bName in ipairs(BASE_29_SSA_BEES) do
+		if (giftedCounts[bName] or 0) > 0 then
+			baseGifted = baseGifted + 1
+		end
+	end
+	local hasGiftedBasic = (giftedCounts.Basic or 0) > 0
+
+	-- Pick a safe cell to hatch onto (empty first, else non-Mythic, non-Event, non-Gifted)
+	local function getSafeTargetCell()
+		if emptyCell then return emptyCell end
+		for _, c in ipairs(cells) do
+			if self:IsSafeDisposableCell(c) then
+				return c
+			end
+		end
+		return nil
+	end
+
+	-- 1. Mythic Egg (from Black Bear / world): safe to hatch immediately pre-SSA
+	if mythicEggs > 0 then
+		local tCell = getSafeTargetCell()
+		if tCell then
+			self.lastAction = string.format("Hatching Mythic Egg at (%d,%d) for SSA", tCell.x, tCell.y)
+			pcall(function()
+				gameApi:Event("ConstructHiveCellFromEgg", tCell.x, tCell.y, "Mythic", 1, false)
+			end)
+			self.ssaPlanText = string.format("Base %d/29 | %d/40 | Hatched Mythic Egg", baseGifted, giftedDiscovered)
+			return
+		end
+	end
+
+	-- 2. Star Eggs: strictly HOLD until all 29/29 base bees are Gifted in hive!
+	if baseGifted >= 29 and starEggs > 0 then
+		local tCell = getSafeTargetCell()
+		if tCell then
+			self.lastAction = string.format("29/29 Base Gifted! Hatching Star Egg at (%d,%d) -> Guaranteed Gifted Mythic", tCell.x, tCell.y)
+			pcall(function()
+				gameApi:Event("ConstructHiveCellFromEgg", tCell.x, tCell.y, "Star", 1, false)
+			end)
+			self.ssaPlanText = string.format("Base 29/29 | %d/40 | Hatching Star Egg!", giftedDiscovered)
+			return
+		end
+	end
+
+	-- 3. Spare honey -> Auto-roll Gifted Basic Bee (NEVER touches Mythic, Event, or Gifted cells!)
+	local now = os.clock()
+	if not hasGiftedBasic and honey >= 1000000000 and (now - (self.lastBasicRollCheck or 0)) >= 2 then
+		local tCell = nil
+		-- Prefer an ungifted Basic Bee slot first, else any safe disposable cell
+		for _, c in ipairs(cells) do
+			if c.type == "Basic" and not c.gifted then
+				tCell = c
+				break
+			end
+		end
+		if not tCell then
+			tCell = getSafeTargetCell()
+		end
+		if tCell then
+			self.lastBasicRollCheck = now
+			local basicEggs = tonumber(eggs.Basic) or 0
+			if basicEggs <= 0 then
+				local pkg = { Category = "Eggs", Type = "Basic", Amount = 1 }
+				local okCan, canBuy = pcall(function() return secureCall(gameApi.ItemPackages.CanPurchase, pkg, data) end)
+				if okCan and canBuy then
+					pcall(function() gameApi:Event("ItemPackageEvent", "Purchase", pkg) end)
+					basicEggs = 1
+				end
+			end
+			if basicEggs > 0 then
+				self.lastAction = string.format("Rolling Gifted Basic Bee at (%d,%d) [safe cell]", tCell.x, tCell.y)
+				pcall(function()
+					gameApi:Event("ConstructHiveCellFromEgg", tCell.x, tCell.y, "Basic", 1, false)
+				end)
+			end
+			self.ssaPlanText = string.format("Base %d/29 | %d/40 | Basic:Rolling | Star:%d(HOLD)", baseGifted, giftedDiscovered, starEggs)
+			return
+		end
+	end
+
+	-- Update clean live status text
+	local basicTag = hasGiftedBasic and "OK" or (honey >= 1000000000 and "Ready" or "Wait 1B")
+	local starTag = (baseGifted >= 29) and (starEggs > 0 and "USE!" or "Done") or string.format("%d(HOLD)", starEggs)
+	self.ssaPlanText = string.format("Base %d/29 | %d/40 | Basic:%s | Star:%s", baseGifted, giftedDiscovered, basicTag, starTag)
 end
 
 -- Step K: Auto-Compare Old vs New Amulet & Decide Keep or Replace (Guide 1 §1.6)
@@ -76035,6 +76176,7 @@ function AtlasAZ:Step()
 	self:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl)
 	self:RunMaterialServerHop(data)
 	self:RunEventBeesAndTranslator(data, cells, totalBees)
+	self:Run40SSABuilder(data, cells, giftedCounts, giftedDiscovered, emptyCell)
 	self:RunSSAPipeline(data, giftedDiscovered, targetTpl)
 	if self.stage >= 2 then
 		self:RunHiveMorphStep(data, cells, surplus, missing, totalBees, activeTpl)
