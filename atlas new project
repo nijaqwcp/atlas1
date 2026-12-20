@@ -75631,6 +75631,12 @@ end
 -- Main Zero-Touch Tick
 function AtlasAZ:Step()
 	if not (cfg and cfg.kaitun and cfg.kaitun.enabled) then return end
+	-- Exclusive focus mode: pause all progression ticks while Brick Buffs is running
+	if AtlasAZ_BrickBuffs and AtlasAZ_BrickBuffs:IsRunning() then
+		cfg.kaitun.statusText = "Paused -> Brick Buffs"
+		cfg.kaitun.nextActionText = tostring(AtlasAZ_BrickBuffs.status or "Farming Brick Buffs...")
+		return
+	end
 	local now = os.clock()
 	if (now - self.lastTick) < 5 then return end
 	self.lastTick = now
@@ -75772,6 +75778,7 @@ AtlasAZ_BrickBuffs = {
 	startCF = nil,
 	lastPos = Vector3.new(-47006, 292, 91),
 	buying = false,
+	savedStates = nil,
 	buffDefs = {
 		{ name = "Bloxiade", cost = 100, icon = "16290616611" },
 		{ name = "Bloxy Cola", cost = 200, icon = "578766873" },
@@ -75993,14 +76000,65 @@ function AtlasAZ_BrickBuffs:Stop(returnHome)
 	if cfg and cfg.kaitun then
 		cfg.kaitun.autoBrickBuffs = false
 	end
+	-- Restore everything that was paused so progression resumes seamlessly
+	local saved = self.savedStates
+	self.savedStates = nil
+	if saved then
+		pcall(function()
+			if cfg and cfg.autofarm and saved.autofarm ~= nil then cfg.autofarm.enabled = saved.autofarm end
+			if cfg and cfg.sprouts and saved.sprouts ~= nil then cfg.sprouts.enabled = saved.sprouts end
+			if cfg and cfg.sprouts and saved.sproutHop ~= nil then cfg.sprouts.hop = saved.sproutHop end
+			if cfg and cfg.combat and saved.viciousHop ~= nil then cfg.combat.vicioushop = saved.viciousHop end
+			if cfg and cfg.misc and saved.roborepair ~= nil then cfg.misc.roborepair = saved.roborepair end
+			if saved.viciousWasActive and state and state.viciousHop then
+				state.viciousHop:Start()
+			end
+			if saved.sproutWasActive and state and state.sproutHop then
+				state.sproutHop:Start()
+			end
+		end)
+	end
 	self.status = "Idle"
 	if AtlasAZ then
-		AtlasAZ.lastAction = "Brick Buffs stopped"
+		AtlasAZ.lastAction = "Brick Buffs done -> Resuming progression"
+		AtlasAZ.lastTick = 0
+		AtlasAZ.lastAdaptiveCfgCheck = 0
+		AtlasAZ.lastMaterialHopCheck = 0
+		task.spawn(function()
+			task.wait(0.5)
+			pcall(function() AtlasAZ:Step() end)
+		end)
 	end
 end
 
 function AtlasAZ_BrickBuffs:Start()
 	if self.running then return end
+	-- Snapshot & pause all other automation so Brick Buffs runs completely undisturbed
+	self.savedStates = {
+		autofarm = cfg and cfg.autofarm and cfg.autofarm.enabled or false,
+		sprouts = cfg and cfg.sprouts and cfg.sprouts.enabled or false,
+		sproutHop = cfg and cfg.sprouts and cfg.sprouts.hop or false,
+		viciousHop = cfg and cfg.combat and cfg.combat.vicioushop or false,
+		roborepair = cfg and cfg.misc and cfg.misc.roborepair or false,
+		viciousWasActive = state and state.viciousHop and state.viciousHop.IsActive and state.viciousHop:IsActive() or false,
+		sproutWasActive = state and state.sproutHop and state.sproutHop.IsActive and state.sproutHop:IsActive() or false,
+	}
+	pcall(function()
+		if cfg and cfg.autofarm then cfg.autofarm.enabled = false end
+		if cfg and cfg.sprouts then
+			cfg.sprouts.enabled = false
+			cfg.sprouts.hop = false
+		end
+		if cfg and cfg.combat then cfg.combat.vicioushop = false end
+		if cfg and cfg.misc then cfg.misc.roborepair = false end
+		if state and state.viciousHop and state.viciousHop.IsActive and state.viciousHop:IsActive() then
+			state.viciousHop:Stop()
+		end
+		if state and state.sproutHop and state.sproutHop.IsActive and state.sproutHop:IsActive() then
+			state.sproutHop:Stop()
+		end
+	end)
+
 	local char = localPlayer and localPlayer.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	self.startCF = root and root.CFrame or self.homeCF
