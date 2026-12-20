@@ -81340,6 +81340,24 @@ rbcUpgradeFolder.AddSwitch("Auto Upgrade Thông Minh", nil, "rbc", "smartupgrade
 						end
 					end
 				end, 1, 140, "vars", "tweenspeed", { Left = true })
+				Movement.AddTextBox("Set Walk Speed (30-140)", function(txt)
+					local v = tonumber(txt)
+					if v then
+						v = math.clamp(math.floor(v + 0.5), 30, 140)
+						cfg.vars.walkspeed = v
+						if walkSpeedSlider and walkSpeedSlider.Set then pcall(function() walkSpeedSlider.Set(v) end) end
+						saveConfig()
+					end
+				end, nil, nil, { Clear = false, Size = 90 })
+				Movement.AddTextBox("Set Tween Speed (1-140)", function(txt)
+					local v = tonumber(txt)
+					if v then
+						v = math.clamp(math.floor(v + 0.5), 1, 140)
+						cfg.vars.tweenspeed = v
+						if tweenSpeedSlider and tweenSpeedSlider.Set then pcall(function() tweenSpeedSlider.Set(v) end) end
+						saveConfig()
+					end
+				end, nil, nil, { Clear = false, Size = 90 })
 
 				Movement.AddLabel("Walk speeds above 70 and tween speeds above 12 are risky")
 				Movement.AddLabel("If your character is sliding or stuck on ledges change it")
