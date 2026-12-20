@@ -75530,32 +75530,74 @@ function AtlasAZ:RunHiveMorphStep(data, cells, surplus, missing, totalBees, acti
 end
 
 -- Step J: Auto-SSA Pipeline (Guide 1 §4.1: accept ANY Pop Star first, then optimize 5/5!)
+-- Step J: Auto-SSA Pipeline (Guide 1 §4.1: auto-detect 40/40 gifted + 10B honey, trigger Supreme Star Amulet automatically!)
 function AtlasAZ:RunSSAPipeline(data, giftedDiscovered, targetTpl)
 	if not (cfg and cfg.kaitun and cfg.kaitun.autoSSAPipeline) then return end
 	local now = os.clock()
-	if (now - self.lastSSACheck) < 60 then return end
+	if (now - self.lastSSACheck) < 30 then return end
 	self.lastSSACheck = now
 
 	local hasSSA, star = self:HasStarAmulet(data, "SSA")
 	local hasDSA, dStar = self:HasStarAmulet(data, "DSA")
+	local honey = 0
+	pcall(function()
+		if localPlayer and localPlayer:FindFirstChild("CoreStats") and localPlayer.CoreStats:FindFirstChild("Honey") then
+			honey = tonumber(localPlayer.CoreStats.Honey.Value) or 0
+		else
+			honey = tonumber(data and data.Honey) or 0
+		end
+	end)
+	local ssaCost = 10000000000 -- 10B Honey per Supreme Star Amulet roll
+
+	local function setAutoStarAmulet(enabled, rankName, wantedPassive)
+		if cfg.amulet then
+			cfg.amulet.star3 = rankName or "Supreme"
+			cfg.amulet.star4 = wantedPassive or "Pop Star"
+		end
+		if controls and controls["Auto Star Amulet"] and type(controls["Auto Star Amulet"].Set) == "function" then
+			pcall(function() controls["Auto Star Amulet"].Set(enabled) end)
+		end
+	end
+
+	-- Mini Guiding Alt stops at Diamond Star Amulet (Guiding Star)
 	if targetTpl and targetTpl.stopAtDSA then
 		if hasDSA and self:StarHasPassive(dStar, "Guiding Star") then
 			self.ssaStatus = "DSA Guiding Star ready!"
+			setAutoStarAmulet(false, "Diamond", "Guiding Star")
+		elseif giftedDiscovered >= 30 and honey >= 1000000000 then
+			self.ssaStatus = string.format("Rolling DSA Guiding Star (%.1fB honey)", honey / 1e9)
+			setAutoStarAmulet(true, "Diamond", "Guiding Star")
 		else
-			self.ssaStatus = string.format("Need DSA w/ Guiding (%d gifted)", giftedDiscovered)
+			self.ssaStatus = string.format("Need DSA w/ Guiding (%d/30 gifted, %.2fB/1B)", giftedDiscovered, honey / 1e9)
+			setAutoStarAmulet(false, "Diamond", "Guiding Star")
 		end
 		return
 	end
 
+	local wanted = (targetTpl and targetTpl.ssaPassive) or "Pop Star"
 	if hasSSA then
-		local wanted = (targetTpl and targetTpl.ssaPassive) or "Pop Star"
 		if self:StarHasPassive(star, wanted) then
 			self.ssaStatus = "SSA Active: " .. wanted
+			setAutoStarAmulet(false, "Supreme", wanted)
+		elseif honey >= ssaCost then
+			self.ssaStatus = string.format("SSA Rolling for %s (%.1fB honey)", wanted, honey / 1e9)
+			setAutoStarAmulet(true, "Supreme", wanted)
 		else
-			self.ssaStatus = "SSA Rolling for " .. wanted
+			self.ssaStatus = string.format("SSA need %s (wait %.1fB/10B)", wanted, honey / 1e9)
+			setAutoStarAmulet(false, "Supreme", wanted)
 		end
 	else
-		self.ssaStatus = self.ssaPlanText or string.format("Gifted %d/40 for SSA", giftedDiscovered)
+		if giftedDiscovered >= 40 and honey >= ssaCost then
+			self.ssaStatus = string.format("40/40 + %.1fB! Auto-buying SSA (%s)", honey / 1e9, wanted)
+			self.lastAction = "Auto-buying Supreme Star Amulet!"
+			setAutoStarAmulet(true, "Supreme", wanted)
+		elseif giftedDiscovered >= 40 then
+			self.ssaStatus = string.format("40/40 Ready! Wait honey %.1fB/10B", honey / 1e9)
+			setAutoStarAmulet(false, "Supreme", wanted)
+		else
+			self.ssaStatus = self.ssaPlanText or string.format("Gifted %d/40 for SSA", giftedDiscovered)
+			setAutoStarAmulet(false, "Supreme", wanted)
+		end
 	end
 end
 
