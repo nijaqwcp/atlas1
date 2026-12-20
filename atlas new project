@@ -9559,7 +9559,7 @@ do
 		local AlignPosition = Instance.new("AlignPosition")
 		AlignPosition.Mode = Enum.PositionAlignmentMode.OneAttachment
 		AlignPosition.Attachment0 = rootPart.RootAttachment
-		AlignPosition.Responsiveness = gentle and 10 or 20
+		AlignPosition.Responsiveness = gentle and 10 or (maxVelocity >= 900 and 45 or 20)
 		AlignPosition.MaxForce = math.huge
 		AlignPosition.MaxVelocity = maxVelocity
 		AlignPosition.Position = position2
@@ -9584,11 +9584,19 @@ do
 		local now = os.clock()
 
 		while not (tweennoclip ~= state.tweennoclip or not (os.clock() - now < travelTime + 2) or not (os.clock() - now < 30) or not (not not (getHumanoid().Health > 0) and not not (distanceTo(position2) > 4))) do
+			local rem = distanceTo(position2)
+			if AlignPosition.Parent and maxVelocity >= 900 and rem < 40 then
+				AlignPosition.MaxVelocity = math.clamp(rem * 8, 60, maxVelocity)
+			end
 			RunService.Heartbeat:Wait()
 		end
 
 		if tweennoclip == state.tweennoclip then
 			stopMovement()
+			if rootPart and rootPart.Parent then
+				rootPart.AssemblyLinearVelocity = Vector3.zero
+				rootPart.AssemblyAngularVelocity = Vector3.zero
+			end
 		end
 	end
 
@@ -82059,16 +82067,20 @@ do
   dt=math.clamp(dt,0,0.1)
   local horizontal=Vector3.new(velocity.X,0,velocity.Z)
   local flat=Vector3.new(direction.X,0,direction.Z)
-  local decay=math.exp(-24*dt)
+  local hi=(speed>=90)
+  local decay=math.exp(-(hi and 42 or 24)*dt)
   if flat.Magnitude<0.05 then
    horizontal=horizontal*decay
-   if horizontal.Magnitude<0.15 then horizontal=Vector3.zero end
+   if horizontal.Magnitude<(hi and 0.4 or 0.15) then horizontal=Vector3.zero end
   else
    local heading=flat.Unit
    local forward=math.max(0,horizontal:Dot(heading))
    local lateral=horizontal-heading*forward
-   local cap=math.max(0,speed)*1.05
-   if distance and not (state.rbcCombat and state.rbcCombat.farmingTick and os.clock()-state.rbcCombat.farmingTick<4) then cap=math.min(cap,math.max(3,math.sqrt(480*math.max(0,distance-0.5)))) end
+   local cap=math.max(0,speed)*(hi and 1.0 or 1.05)
+   if distance and not (state.rbcCombat and state.rbcCombat.farmingTick and os.clock()-state.rbcCombat.farmingTick<4) then
+    if hi and distance<=1.2 then cap=0
+    else cap=math.min(cap,math.max(3,math.sqrt((hi and 320 or 480)*math.max(0,distance-0.5)))) end
+   end
    forward=math.min(forward,cap)
    horizontal=heading*forward+lateral*decay
    if horizontal.Magnitude>cap and cap>0 then horizontal=horizontal.Unit*cap end
@@ -82076,7 +82088,7 @@ do
   return Vector3.new(horizontal.X,velocity.Y,horizontal.Z)
  end
  function traction:Step(dt)
-  if not cfg.vars.antislide then if self.character then self:Restore() end;return end
+  if not cfg.vars.antislide and (tonumber(cfg.vars.walkspeed) or 0) < 90 then if self.character then self:Restore() end;return end
   local character=localPlayer.Character
   if character~=self.character then self:Restore();self.character=character end
   if not character then return end
