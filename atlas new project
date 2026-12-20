@@ -74849,11 +74849,17 @@ local EARLY_GAME_KEEP_BEES = {
 	Ninja = true, Diamond = true, Looker = true, Commander = true, Bucko = true, Riley = true,
 }
 
-function AtlasAZ:IsSafeDisposableCell(cell)
+function AtlasAZ:IsSafeDisposableCell(cell, giftedCounts)
 	if not cell then return false end
-	if cell.gifted then return false end
 	if PROTECTED_EVENT_BEES[cell.type] then return false end
 	if MYTHIC_BEES_SET[cell.type] then return false end
+	-- Never roll a unique Gifted bee; ONLY allow rolling a Gifted bee if there are >= 2 Gifted of the same type!
+	if cell.gifted then
+		local dupCount = giftedCounts and (giftedCounts[cell.type] or 0) or 0
+		if dupCount < 2 then
+			return false
+		end
+	end
 	return true
 end
 
@@ -75488,27 +75494,56 @@ function AtlasAZ:RunLevelingStep(data, cells, totalBees, missingTotal, targetTpl
 end
 
 -- Step I: Auto-Morph & Royal Jelly Rolling toward active Guide 1/2 Template
-function AtlasAZ:RunHiveMorphStep(data, cells, surplus, missing, totalBees, activeTpl)
+-- Never rolls a unique Gifted bee; if >= 2 Gifted bees of the same type exist, rolls 1 duplicate away!
+function AtlasAZ:RunHiveMorphStep(data, cells, surplus, missing, giftedCounts, totalBees, activeTpl)
 	if not (cfg and cfg.kaitun and cfg.kaitun.autoMorphHive) then return end
 	local now = os.clock()
 	if (now - self.lastRollCheck) < 12 then return end
 	self.lastRollCheck = now
 
 	if not activeTpl or totalBees < 25 then return end
-	local hasAnyMissing = false
-	for _, n in pairs(missing) do
-		if n > 0 then hasAnyMissing = true break end
-	end
-	if not hasAnyMissing then return end
 
-	-- Find a non-protected surplus slot to roll
+	-- Priority 1: Duplicate Gifted non-Event, non-Mythic bee (when >= 2 Gifted of same type exist)
 	local targetCell = nil
 	for _, c in ipairs(cells) do
-		if (surplus[c.type] or 0) > 0 and not self:IsBeeProtected(c, activeTpl) then
+		if c.gifted and (giftedCounts[c.type] or 0) >= 2
+			and not PROTECTED_EVENT_BEES[c.type]
+			and not MYTHIC_BEES_SET[c.type]
+			and ((surplus[c.type] or 0) > 0 or self.stage <= 1) then
 			targetCell = c
 			break
 		end
 	end
+
+	-- Priority 2: Surplus non-gifted, non-protected bee toward missing template bees
+	if not targetCell then
+		local hasAnyMissing = false
+		for _, n in pairs(missing) do
+			if n > 0 then hasAnyMissing = true break end
+		end
+		if not hasAnyMissing then return end
+
+		for _, c in ipairs(cells) do
+			if (surplus[c.type] or 0) > 0 and not c.gifted and not self:IsBeeProtected(c, activeTpl) then
+				targetCell = c
+				break
+			end
+		end
+	end
+
+	-- Fallback: Surplus duplicate Gifted bee (still NEVER rolls a unique Gifted bee if template needs gifted or stage <= 1!)
+	if not targetCell then
+		for _, c in ipairs(cells) do
+			if (surplus[c.type] or 0) > 0 and not self:IsBeeProtected(c, activeTpl) then
+				local isUniqueGifted = c.gifted and (giftedCounts[c.type] or 0) <= 1
+				if not isUniqueGifted then
+					targetCell = c
+					break
+				end
+			end
+		end
+	end
+
 	if not targetCell then return end
 
 	local rj = tonumber(data and data.Eggs and data.Eggs.RoyalJelly) or 0
@@ -75626,11 +75661,16 @@ function AtlasAZ:Run40SSABuilder(data, cells, giftedCounts, giftedDiscovered, em
 	end
 	local hasGiftedBasic = (giftedCounts.Basic or 0) > 0
 
-	-- Pick a safe cell to hatch onto (empty first, else non-Mythic, non-Event, non-Gifted)
+	-- Pick a safe cell to hatch onto (empty first, else non-gifted disposable, else duplicate Gifted >= 2)
 	local function getSafeTargetCell()
 		if emptyCell then return emptyCell end
 		for _, c in ipairs(cells) do
-			if self:IsSafeDisposableCell(c) then
+			if not c.gifted and self:IsSafeDisposableCell(c, giftedCounts) then
+				return c
+			end
+		end
+		for _, c in ipairs(cells) do
+			if self:IsSafeDisposableCell(c, giftedCounts) then
 				return c
 			end
 		end
@@ -76221,7 +76261,7 @@ function AtlasAZ:Step()
 	self:Run40SSABuilder(data, cells, giftedCounts, giftedDiscovered, emptyCell)
 	self:RunSSAPipeline(data, giftedDiscovered, targetTpl)
 	if self.stage >= 2 then
-		self:RunHiveMorphStep(data, cells, surplus, missing, totalBees, activeTpl)
+		self:RunHiveMorphStep(data, cells, surplus, missing, giftedCounts, totalBees, activeTpl)
 	end
 	self:RunGiftingStep(data, cells, totalBees)
 	self:RunLevelingStep(data, cells, totalBees, missingTotal, targetTpl)
