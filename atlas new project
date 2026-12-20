@@ -74548,10 +74548,10 @@ function AtlasAZ:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl
 	if type(data and data.DiscoveredBees) == "table" then
 		for _ in pairs(data.DiscoveredBees) do totalBeeTypes = totalBeeTypes + 1 end
 	end
-	if cfg.kaitun.altWealthClock5 and cfg.toys and (totalBeeTypes >= 5 or totalBees >= 5) then
+	if cfg.toys and (totalBeeTypes >= 5 or totalBees >= 5) then
 		cfg.toys.wealthclock = true
 	end
-	if cfg.kaitun.altGlueDispenser20 and cfg.dispensers and totalBees >= 20 then
+	if cfg.dispensers and totalBees >= 20 then
 		cfg.dispensers.glue = true
 	end
 
@@ -79698,8 +79698,6 @@ end
 			end, 140)
 
 			local azAltFolder = toys.AddFolder("Alt Automation Rules", true)
-			azAltFolder.AddSwitch("Enable Wealth Clock At 5 Bee Types", nil, "kaitun", "altWealthClock5")
-			azAltFolder.AddSwitch("Enable Glue Dispenser When Unlocked", nil, "kaitun", "altGlueDispenser20")
 			azAltFolder.AddSwitch("Vicious Lv By Highest + Crab After Vicious", nil, "kaitun", "altViciousCrab")
 			azAltFolder.AddSwitch("Boss Gates (King Beetle Lv7 / Tunnel Bear Lv9)", nil, "kaitun", "altBossGates")
 			azAltFolder.AddSwitch("Polar Bear: Stop At 200 Quests", nil, "kaitun", "altPolarStop200")
