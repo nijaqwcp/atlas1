@@ -79945,6 +79945,22 @@ end
 			azAltFolder.AddSwitch("Polar Bear: Stop At 200 Quests", nil, "kaitun", "altPolarStop200")
 			azAltFolder.AddSwitch("Panda Bear: Stop After Star Egg Quest", nil, "kaitun", "altPandaStopStarEgg")
 
+			-- Unified SSA 40/40 section inside Progression
+			local azSSAFolder = toys.AddFolder("SSA (40/40 Roadmap)", true)
+			azSSAFolder.AddSwitch("Auto SSA Pipeline (29 Base + Star Egg + Basic + 10B)", nil, "kaitun", "autoSSAPipeline")
+			local azSSAStatusLbl = azSSAFolder.AddLabel("SSA Status: Scanning...")
+			local azSSAPlanLbl = azSSAFolder.AddLabel("40/40 Plan: Waiting...")
+			azSSAFolder.AddLabel("Auto-protects unique Gifted bees & rolls duplicates (>=2).")
+			azSSAFolder.AddButton("Check SSA Now", function()
+				if AtlasAZ then
+					AtlasAZ.lastSSACheck = 0
+					AtlasAZ.lastBasicRollCheck = 0
+					AtlasAZ.lastTick = 0
+					pcall(function() AtlasAZ:Step() end)
+					ui.Notify("SSA", tostring(AtlasAZ.ssaStatus or "Checked"))
+				end
+			end, 130)
+
 			task.spawn(function()
 				while true do
 					if state and state.stop then break end
@@ -79959,6 +79975,8 @@ end
 						if azHopLbl then azHopLbl.Text = "Material Hop: " .. tostring(cfg.kaitun.hopStatusText) end
 						if azHiveLbl then azHiveLbl.Text = "Hive: " .. tostring(cfg.kaitun.hiveDiffText) end
 						if azSSALbl then azSSALbl.Text = tostring(cfg.kaitun.brainSSAText) end
+						if azSSAStatusLbl then azSSAStatusLbl.Text = "SSA Status: " .. tostring(AtlasAZ and AtlasAZ.ssaStatus or "Scanning...") end
+						if azSSAPlanLbl then azSSAPlanLbl.Text = "40/40 Plan: " .. tostring(AtlasAZ and AtlasAZ.ssaPlanText or "Waiting...") end
 					end)
 					task.wait(2)
 				end
