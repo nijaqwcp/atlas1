@@ -281,6 +281,7 @@ local cfg = {
 		altPolarFirst = true,
 		altSkipWastefulGear = true,
 		commandoLeechMode = false,
+		autoBrickBuffs = false,
 		vietnameseUI = true,
 		statusText = "Initializing Zero-Touch A-Z...",
 		resolvedTeamText = "Auto Detect",
@@ -75748,6 +75749,447 @@ task.spawn(function()
 end)
 
 
+-- =========================================================================
+-- ATLAS ULTIMATE A-Z: CLASSIC MINIGAME BRICK BUFFS AUTO-FARMER
+-- Farms Bricks in Classic Minigame area to buy Bloxiade, Bloxy Cola,
+-- Chez Burger, and Pizza buffs cleanly without third-party UI/Discord spam.
+-- =========================================================================
+
+AtlasAZ_BrickBuffs = {
+	running = false,
+	status = "Idle",
+	progress = 0,
+	farmPos = Vector3.new(-47006, 292, 91),
+	homeCF = CFrame.new(-113.7687, 1.41108704, 271.749634, -1, 0, 0, 0, 1, 0, 0, 0, -1),
+	conns = {},
+	flowers = setmetatable({}, { __mode = "k" }),
+	tokens = setmetatable({}, { __mode = "k" }),
+	matchCache = setmetatable({}, { __mode = "k" }),
+	missCache = setmetatable({}, { __mode = "k" }),
+	floorPart = nil,
+	tween = nil,
+	lockConn = nil,
+	startCF = nil,
+	lastPos = Vector3.new(-47006, 292, 91),
+	buying = false,
+	buffDefs = {
+		{ name = "Bloxiade", cost = 100, icon = "16290616611" },
+		{ name = "Bloxy Cola", cost = 200, icon = "578766873" },
+		{ name = "Chez Burger", cost = 300, icon = "15760755440" },
+		{ name = "Pizza", cost = 500, icon = "14928825735" },
+	},
+}
+
+function AtlasAZ_BrickBuffs:IsRunning()
+	return self.running
+end
+
+function AtlasAZ_BrickBuffs:Track(conn)
+	table.insert(self.conns, conn)
+end
+
+function AtlasAZ_BrickBuffs:ClearConns()
+	for i = 1, #self.conns do
+		local c = self.conns[i]
+		if c and c.Connected then
+			pcall(function() c:Disconnect() end)
+		end
+		self.conns[i] = nil
+	end
+	if self.lockConn then
+		pcall(function() self.lockConn:Disconnect() end)
+		self.lockConn = nil
+	end
+end
+
+function AtlasAZ_BrickBuffs:StopTween()
+	if self.tween and self.tween.PlaybackState == Enum.PlaybackState.Playing then
+		pcall(function() self.tween:Cancel() end)
+	end
+	self.tween = nil
+end
+
+function AtlasAZ_BrickBuffs:RemoveFloor()
+	if self.floorPart then
+		pcall(function() self.floorPart:Destroy() end)
+		self.floorPart = nil
+	end
+end
+
+function AtlasAZ_BrickBuffs:CreateFloor()
+	self:RemoveFloor()
+	local fp = Instance.new("Part")
+	fp.Size = Vector3.new(620, 1, 620)
+	fp.Anchored = true
+	fp.Transparency = 0.7
+	fp.CanCollide = true
+	fp.Name = "AtlasAZ_AreaLockFloor"
+	fp.CFrame = CFrame.new(self.farmPos.X, self.farmPos.Y - 3.5, self.farmPos.Z)
+	fp.Parent = workspace
+	self.floorPart = fp
+end
+
+function AtlasAZ_BrickBuffs:Teleport(cf)
+	local char = localPlayer and localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.CFrame = cf
+	end
+end
+
+function AtlasAZ_BrickBuffs:HasBuff(iconId)
+	local ok, res = pcall(function()
+		local pg = localPlayer and localPlayer:FindFirstChild("PlayerGui")
+		local sg = pg and pg:FindFirstChild("ScreenGui")
+		if not sg then return false end
+		for _, child in ipairs(sg:GetChildren()) do
+			if child.Name == "TileGrid" then
+				for _, tile in ipairs(child:GetChildren()) do
+					if tile.Name == "IconTile" then
+						local icon = tile:FindFirstChild("Icon", true)
+						if icon and icon.Image and string.find(icon.Image, iconId, 1, true) then
+							return true
+						end
+					end
+				end
+			end
+		end
+		return false
+	end)
+	return ok and res or false
+end
+
+function AtlasAZ_BrickBuffs:GetBricks()
+	local ok, data = pcall(function() return gameApi:Cache() end)
+	if ok and type(data) == "table" and type(data.Eggs) == "table" then
+		return tonumber(data.Eggs.Brick) or 0
+	end
+	return 0
+end
+
+function AtlasAZ_BrickBuffs:HasSpace()
+	local cs = localPlayer and localPlayer:FindFirstChild("CoreStats")
+	if not cs then return true end
+	local pollen = cs:FindFirstChild("Pollen")
+	local cap = cs:FindFirstChild("Capacity")
+	if pollen and cap then
+		return cap.Value > pollen.Value
+	end
+	return true
+end
+
+function AtlasAZ_BrickBuffs:IsBrick(token)
+	if self.matchCache[token] then return true end
+	if self.missCache[token] then return false end
+	local found = false
+	pcall(function()
+		for _, desc in ipairs(token:GetDescendants()) do
+			local tex = nil
+			if desc:IsA("Decal") then
+				tex = desc.Texture
+			elseif desc:IsA("ImageLabel") or desc:IsA("ImageButton") then
+				tex = desc.Image
+			end
+			if tex and string.find(tex, "6869119000", 1, true) then
+				found = true
+				break
+			end
+		end
+	end)
+	if found then
+		self.matchCache[token] = true
+		return true
+	end
+	self.missCache[token] = true
+	return false
+end
+
+function AtlasAZ_BrickBuffs:LockArea()
+	local char = localPlayer and localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	self:CreateFloor()
+	self.lastPos = self.farmPos
+	self:Teleport(CFrame.new(self.farmPos) + Vector3.new(0, 5, 0))
+	if self.lockConn then
+		pcall(function() self.lockConn:Disconnect() end)
+	end
+	self.lockConn = RunService.Heartbeat:Connect(function()
+		if not self.running or self.buying then return end
+		local c = localPlayer and localPlayer.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		if not r then return end
+		local pos = r.Position
+		if (Vector2.new(pos.X, pos.Z) - Vector2.new(self.farmPos.X, self.farmPos.Z)).Magnitude <= 300 and math.abs(pos.Y - self.farmPos.Y) < 40 then
+			self.lastPos = pos
+		else
+			r.AssemblyLinearVelocity = Vector3.zero
+			r.AssemblyAngularVelocity = Vector3.zero
+			r.CFrame = CFrame.new(self.lastPos)
+		end
+	end)
+end
+
+function AtlasAZ_BrickBuffs:UnlockArea()
+	if self.lockConn then
+		pcall(function() self.lockConn:Disconnect() end)
+		self.lockConn = nil
+	end
+	self:RemoveFloor()
+end
+
+function AtlasAZ_BrickBuffs:WatchWorld()
+	local flowersFolder = workspace:FindFirstChild("Flowers")
+	if flowersFolder then
+		for _, child in ipairs(flowersFolder:GetChildren()) do
+			if child:FindFirstChild("LeafBurst") and (child:GetPivot().Position - self.farmPos).Magnitude <= 300 then
+				self.flowers[child] = true
+			end
+		end
+		self:Track(flowersFolder.DescendantAdded:Connect(function(desc)
+			if desc.Name == "LeafBurst" and desc.Parent and (desc.Parent:GetPivot().Position - self.farmPos).Magnitude <= 300 then
+				self.flowers[desc.Parent] = true
+			end
+		end))
+		self:Track(flowersFolder.DescendantRemoving:Connect(function(desc)
+			if desc.Name == "LeafBurst" and desc.Parent then
+				self.flowers[desc.Parent] = nil
+			end
+		end))
+	end
+
+	local collectibles = workspace:FindFirstChild("Collectibles")
+	if collectibles then
+		for _, child in ipairs(collectibles:GetChildren()) do
+			if (child:IsA("BasePart") or child:IsA("Model")) and (child:GetPivot().Position - self.farmPos).Magnitude <= 300 then
+				self.tokens[child] = true
+			end
+		end
+		self:Track(collectibles.ChildAdded:Connect(function(child)
+			task.delay(0.1, function()
+				if child and child.Parent and (child:IsA("BasePart") or child:IsA("Model")) and (child:GetPivot().Position - self.farmPos).Magnitude <= 300 then
+					self.tokens[child] = true
+				end
+			end)
+		end))
+		self:Track(collectibles.ChildRemoved:Connect(function(child)
+			self.tokens[child] = nil
+		end))
+	end
+end
+
+function AtlasAZ_BrickBuffs:Stop(returnHome)
+	if not self.running then return end
+	self.running = false
+	self.buying = false
+	self:StopTween()
+	self:UnlockArea()
+	self:ClearConns()
+	if returnHome ~= false then
+		pcall(function() self:Teleport((self.startCF or self.homeCF) + Vector3.new(0, 3, 0)) end)
+	end
+	if cfg and cfg.kaitun then
+		cfg.kaitun.autoBrickBuffs = false
+	end
+	self.status = "Idle"
+	if AtlasAZ then
+		AtlasAZ.lastAction = "Brick Buffs stopped"
+	end
+end
+
+function AtlasAZ_BrickBuffs:Start()
+	if self.running then return end
+	local char = localPlayer and localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	self.startCF = root and root.CFrame or self.homeCF
+	self.running = true
+	self.buying = false
+	self.status = "Starting Brick Buffs..."
+	if AtlasAZ then AtlasAZ.lastAction = self.status end
+
+	self:WatchWorld()
+	self:LockArea()
+
+	local localCollect = nil
+	pcall(function()
+		localCollect = require(ReplicatedStorage:WaitForChild("Collectors"):WaitForChild("LocalCollect"))
+	end)
+
+	-- Auto-collect loop
+	task.spawn(function()
+		while self.running do
+			if not self.buying and localCollect and localCollect.Run then
+				pcall(function() localCollect.Run() end)
+			end
+			task.wait(0.1)
+		end
+	end)
+
+	-- Bag-full reset loop
+	task.spawn(function()
+		while self.running do
+			if not self.buying and not self:HasSpace() then
+				local c = localPlayer and localPlayer.Character
+				local hum = c and c:FindFirstChild("Humanoid")
+				if hum and hum.Health > 0 then
+					self:StopTween()
+					hum.Health = 0
+					localPlayer.CharacterAdded:Wait()
+					task.wait(1)
+				end
+			end
+			task.wait(0.5)
+		end
+	end)
+
+	-- Buff buyer & progress loop
+	task.spawn(function()
+		local totalCost = 0
+		local startIdx = 1
+		for i, def in ipairs(self.buffDefs) do
+			totalCost = totalCost + def.cost
+			if self:HasBuff(def.icon) then
+				startIdx = i + 1
+			end
+		end
+
+		local idx = startIdx
+		while self.running do
+			if idx > #self.buffDefs then
+				self.status = "All 4 Brick Buffs active!"
+				if AtlasAZ then AtlasAZ.lastAction = self.status end
+				self:Stop(true)
+				break
+			end
+
+			local def = self.buffDefs[idx]
+			local bricks = self:GetBricks()
+			if bricks >= def.cost then
+				self.buying = true
+				self:StopTween()
+				self:UnlockArea()
+				self.status = "Buying " .. def.name
+				if AtlasAZ then AtlasAZ.lastAction = self.status end
+
+				local btnName = "Buy " .. def.name
+				local minigame = workspace:FindFirstChild("ClassicMinigame")
+				local buttons = minigame and minigame:FindFirstChild("TycoonButtons")
+				local started = tick()
+				while self.running and not self:HasBuff(def.icon) and (tick() - started) < 15 do
+					local entry = buttons and buttons:FindFirstChild(btnName)
+					local btn = entry and entry:FindFirstChild("Button")
+					if btn then
+						self:Teleport(btn.CFrame + Vector3.new(0, 3, 0))
+					end
+					task.wait(0.5)
+				end
+
+				idx = idx + 1
+				self.buying = false
+				self:Teleport(CFrame.new(self.farmPos) + Vector3.new(0, 5, 0))
+				task.wait(0.4)
+				if self.running then
+					self:LockArea()
+				end
+			end
+
+			local remaining = 0
+			for i = idx, #self.buffDefs do
+				if i == idx then
+					remaining = remaining + math.max(0, self.buffDefs[i].cost - bricks)
+				else
+					remaining = remaining + self.buffDefs[i].cost
+				end
+			end
+			self.progress = totalCost > 0 and math.clamp((totalCost - remaining) / totalCost * 100, 0, 100) or 100
+			if not self.buying and self.buffDefs[idx] then
+				self.status = string.format("Brick Buffs %.0f%% (next: %s %d/%d)", self.progress, self.buffDefs[idx].name, bricks, self.buffDefs[idx].cost)
+				if AtlasAZ then AtlasAZ.lastAction = self.status end
+			end
+			task.wait(1)
+		end
+	end)
+
+	-- Token & LeafBurst tween loop
+	task.spawn(function()
+		while self.running do
+			if self.buying then
+				task.wait(0.1)
+			else
+				local c = localPlayer and localPlayer.Character
+				local root = c and c:FindFirstChild("HumanoidRootPart")
+				local hum = c and c:FindFirstChild("Humanoid")
+				if root and hum then
+					local moveSpeed = math.max(24, (hum.WalkSpeed or 16) * 2.5)
+					local targetPos, target, isToken = nil, nil, false
+					local bestDist = math.huge
+
+					for k in pairs(self.tokens) do
+						if k and k.Parent then
+							local pos = k:GetPivot().Position
+							if (pos - self.farmPos).Magnitude <= 300 then
+								local d = (pos - root.Position).Magnitude
+								if d < bestDist and self:IsBrick(k) then
+									bestDist = d
+									targetPos = pos
+									target = k
+									isToken = true
+								end
+							end
+						else
+							self.tokens[k] = nil
+						end
+					end
+
+					if not target then
+						for k in pairs(self.flowers) do
+							if k and k.Parent and k:FindFirstChild("LeafBurst") then
+								local pos = k:GetPivot().Position
+								if (pos - self.farmPos).Magnitude <= 300 then
+									local d = (pos - root.Position).Magnitude
+									if d < bestDist then
+										bestDist = d
+										targetPos = pos
+										target = k
+									end
+								end
+							else
+								self.flowers[k] = nil
+							end
+						end
+					end
+
+					if target and targetPos then
+						local dur = math.clamp((root.Position - targetPos).Magnitude / moveSpeed, 0.03, 5)
+						self:StopTween()
+						self.tween = TweenService:Create(root, TweenInfo.new(dur, Enum.EasingStyle.Linear), {
+							CFrame = CFrame.new(targetPos),
+						})
+						self.tween:Play()
+						local elapsed = 0
+						while target.Parent and self.running and not self.buying and elapsed < dur do
+							task.wait(0.05)
+							elapsed = elapsed + 0.05
+							if not isToken and not target:FindFirstChild("LeafBurst") then
+								break
+							end
+						end
+						self:StopTween()
+						task.wait(0.15)
+					else
+						task.wait(0.1)
+					end
+				else
+					task.wait(0.2)
+				end
+			end
+		end
+	end)
+end
+
+
 	local function v134()
 		if cfg.beesmas.roboparty and not (state.roboRepair and state.roboRepair:IsActive()) then
 			doRoboParty()
@@ -78863,6 +79305,15 @@ end
 			end, "combat", "vicioushop")
 			azFolder.AddSwitch("Macro With Others (Early Blue)", nil, "kaitun", "macroWithOthers")
 			azFolder.AddSwitch("Commando Chick Leech (Guide 2)", nil, "kaitun", "commandoLeechMode")
+			azFolder.AddSwitch("Auto Brick Buffs (Classic Minigame)", function(val)
+				if AtlasAZ_BrickBuffs then
+					if val then
+						pcall(function() AtlasAZ_BrickBuffs:Start() end)
+					else
+						pcall(function() AtlasAZ_BrickBuffs:Stop(true) end)
+					end
+				end
+			end, "kaitun", "autoBrickBuffs")
 			azFolder.AddSwitch("Vietnamese UI (Tieng Viet)", nil, "kaitun", "vietnameseUI")
 
 			local azTeamLbl = azFolder.AddLabel("Team: Auto Detect")
