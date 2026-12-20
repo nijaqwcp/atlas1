@@ -76557,6 +76557,7 @@ AtlasAZ_BrickBuffs = {
 	conns = {},
 	flowers = setmetatable({}, { __mode = "k" }),
 	tokens = setmetatable({}, { __mode = "k" }),
+	brickTokens = setmetatable({}, { __mode = "k" }),
 	matchCache = setmetatable({}, { __mode = "k" }),
 	missCache = setmetatable({}, { __mode = "k" }),
 	floorPart = nil,
@@ -76637,6 +76638,7 @@ end
 function AtlasAZ_BrickBuffs:ClearCaches()
 	self.flowers = setmetatable({}, { __mode = "k" })
 	self.tokens = setmetatable({}, { __mode = "k" })
+	self.brickTokens = setmetatable({}, { __mode = "k" })
 	self.matchCache = setmetatable({}, { __mode = "k" })
 	self.missCache = setmetatable({}, { __mode = "k" })
 end
@@ -76839,6 +76841,9 @@ function AtlasAZ_BrickBuffs:ScanWorldOnce()
 		for _, child in ipairs(collectibles:GetChildren()) do
 			if (child:IsA("BasePart") or child:IsA("Model")) and (child:GetPivot().Position - self.farmPos).Magnitude <= 300 then
 				self.tokens[child] = true
+				if self:IsBrick(child) then
+					self.brickTokens[child] = true
+				end
 			end
 		end
 	end
@@ -76864,14 +76869,18 @@ function AtlasAZ_BrickBuffs:WatchWorld()
 	local collectibles = workspace:FindFirstChild("Collectibles")
 	if collectibles then
 		self:Track(collectibles.ChildAdded:Connect(function(child)
-			task.delay(0.1, function()
+			task.delay(0.05, function()
 				if child and child.Parent and (child:IsA("BasePart") or child:IsA("Model")) and (child:GetPivot().Position - self.farmPos).Magnitude <= 300 then
 					self.tokens[child] = true
+					if self:IsBrick(child) then
+						self.brickTokens[child] = true
+					end
 				end
 			end)
 		end))
 		self:Track(collectibles.ChildRemoved:Connect(function(child)
 			self.tokens[child] = nil
+			self.brickTokens[child] = nil
 		end))
 	end
 end
@@ -77037,7 +77046,7 @@ function AtlasAZ_BrickBuffs:Start()
 					end)
 				end
 			end
-			task.wait(0.12)
+			task.wait(0.05)
 		end
 	end)
 
@@ -77064,8 +77073,11 @@ function AtlasAZ_BrickBuffs:Start()
 				if hum and hum.Health > 0 then
 					self:StopTween()
 					hum.Health = 0
-					localPlayer.CharacterAdded:Wait()
-					task.wait(1)
+					local newChar = localPlayer.CharacterAdded:Wait()
+					if newChar then
+						pcall(function() newChar:WaitForChild("HumanoidRootPart", 5) end)
+					end
+					task.wait(0.2)
 				end
 			end
 			task.wait(0.5)
@@ -77223,24 +77235,27 @@ function AtlasAZ_BrickBuffs:Start()
 				local root = c and c:FindFirstChild("HumanoidRootPart")
 				local hum = c and c:FindFirstChild("Humanoid")
 				if root and hum then
-					local moveSpeed = math.max(24, (hum.WalkSpeed or 16) * 2.5)
+					local cfgSpeed = tonumber(cfg and cfg.vars and cfg.vars.walkspeed) or 0
+					local moveSpeed = math.clamp(math.max(90, cfgSpeed, (hum.WalkSpeed or 16) * 3), 85, 115)
 					local targetPos, target, isToken = nil, nil, false
 					local bestDist = math.huge
 
-					for k in pairs(self.tokens) do
+					for k in pairs(self.brickTokens) do
 						if k and k.Parent then
 							local pos = k:GetPivot().Position
 							if (pos - self.farmPos).Magnitude <= 300 then
 								local d = (pos - root.Position).Magnitude
-								if d < bestDist and self:IsBrick(k) then
+								if d < bestDist then
 									bestDist = d
 									targetPos = pos
 									target = k
 									isToken = true
 								end
+							else
+								self.brickTokens[k] = nil
 							end
 						else
-							self.tokens[k] = nil
+							self.brickTokens[k] = nil
 						end
 					end
 
@@ -77263,7 +77278,7 @@ function AtlasAZ_BrickBuffs:Start()
 					end
 
 					if target and targetPos then
-						local dur = math.clamp((root.Position - targetPos).Magnitude / moveSpeed, 0.03, 5)
+						local dur = math.clamp((root.Position - targetPos).Magnitude / moveSpeed, 0.02, 4)
 						self:StopTween()
 						root.AssemblyLinearVelocity = Vector3.zero
 						root.AssemblyAngularVelocity = Vector3.zero
@@ -77273,20 +77288,20 @@ function AtlasAZ_BrickBuffs:Start()
 						self.tween:Play()
 						local elapsed = 0
 						while target.Parent and self.running and not self.buying and elapsed < dur do
-							task.wait(0.05)
-							elapsed = elapsed + 0.05
+							task.wait(0.03)
+							elapsed = elapsed + 0.03
 							if not isToken and not target:FindFirstChild("LeafBurst") then
 								break
 							end
 						end
 						self:StopTween()
 						root.AssemblyLinearVelocity = Vector3.zero
-						task.wait(0.12)
+						task.wait(0.02)
 					else
-						task.wait(0.1)
+						task.wait(0.05)
 					end
 				else
-					task.wait(0.2)
+					task.wait(0.15)
 				end
 			end
 		end
