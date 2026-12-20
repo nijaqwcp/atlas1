@@ -75161,8 +75161,60 @@ local BEST_RED_GUARDS_ORDER = { "Brave Guard", "Red Guard", "Riley Guard", "Elit
 local BEST_SPRINKLERS_ORDER = { "Basic Sprinkler", "Silver Soakers", "Golden Gushers", "Diamond Drenchers", "The Supreme Saturator" }
 local BEST_GLIDERS_ORDER = { "Parachute", "Glider" }
 
+local SHOP_POS_BY_ITEM = {
+	-- Collectors (Noob / Pro / Mountain Top / HQ / Endgame)
+	["Scooper"] = Vector3.new(-170, 5, 290),
+	["Rake"] = Vector3.new(-170, 5, 290),
+	["Clippers"] = Vector3.new(-170, 5, 290),
+	["Magnet"] = Vector3.new(-170, 5, 290),
+	["Vacuum"] = Vector3.new(-170, 5, 290),
+	["Super-Scooper"] = Vector3.new(-170, 5, 290),
+	["Pulsar"] = Vector3.new(-170, 5, 290),
+	["Electro-Magnet"] = Vector3.new(-170, 5, 290),
+	["Scissors"] = Vector3.new(-170, 5, 290),
+	["Honey Dipper"] = Vector3.new(-170, 5, 290),
+	["Bubble Wand"] = Vector3.new(270, 4, 100),
+	["Scythe"] = Vector3.new(-350, 20, 210),
+	["Golden Rake"] = Vector3.new(-170, 5, 290),
+	["Spark Staff"] = Vector3.new(-170, 5, 290),
+	["Porcelain Dipper"] = Vector3.new(-18, 176, -135),
+	["Petal Wand"] = Vector3.new(-498, 52, 495),
+	["Tide Popper"] = Vector3.new(270, 4, 100),
+	["Dark Scythe"] = Vector3.new(-350, 20, 210),
+	["Gummyballer"] = Vector3.new(272, 25260, -768),
+	-- Backpacks
+	["Porcelain Port-O-Hive"] = Vector3.new(-18, 176, -135),
+	["Coconut Canister"] = Vector3.new(-265, 72, 480),
+	["Blue Port-O-Hive"] = Vector3.new(270, 4, 100),
+	["Red Port-O-Hive"] = Vector3.new(-350, 20, 210),
+}
+
+function AtlasAZ:EquipItemPersistent(itemName, category, isMask)
+	if not itemName then return false end
+	local ok = false
+	if category == "Collector" and type(equipCollector) == "function" then
+		ok = pcall(equipCollector, itemName, true)
+	elseif isMask and type(equipAccessory) == "function" then
+		ok = pcall(equipAccessory, itemName, true)
+	else
+		local shopPos = SHOP_POS_BY_ITEM[itemName]
+		if shopPos and type(goTo) == "function" then
+			pcall(goTo, shopPos, "Equip " .. itemName)
+			task.wait(0.25)
+		end
+		ok = pcall(function()
+			return gameApi:Event("ItemPackageEvent", "Equip", { Type = itemName, Category = category })
+		end)
+	end
+	-- Refresh real server cache instead of faking local CacheSet!
+	task.wait(0.25)
+	pcall(function() gameApi:CacheUpdate() end)
+	return ok
+end
+
 function AtlasAZ:EquipBestGear(data, targetTpl, force)
 	if not (cfg and cfg.kaitun and cfg.kaitun.autoEquipBest) then return end
+	if self.equippingGear then return end
 	local now = os.clock()
 	if not force and (now - (self.lastEquipCheck or 0)) < 30 then return end
 	self.lastEquipCheck = now
@@ -75197,23 +75249,7 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 		return char ~= nil and char:FindFirstChild(name) ~= nil
 	end
 
-	local function equipAcc(name, isMask)
-		if name and not isWorn(name) then
-			if isMask and type(equipAccessory) == "function" then
-				task.spawn(function()
-					self.equippingGear = true
-					pcall(equipAccessory, name, true)
-					self.equippingGear = false
-				end)
-			else
-				pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = name, Category = "Accessory" }) end)
-			end
-		end
-	end
-
-	if self.equippingGear then return end
-
-	-- 1. Best Collector (Tool) - use equipCollector so BSS server validates shop/HQ proximity & persists to DataStore
+	-- 1. Best Collector (Tool) - verify via server CacheUpdate (do NOT overwrite CacheSet blindly!)
 	local collectors = buildOwnedSet("Collectors")
 	local color = (targetTpl and targetTpl.color) or "Blue"
 	local toolList = {}
@@ -75224,41 +75260,46 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 		if tName == "Gummyballer" and color ~= "White" then skip = true end
 		if not skip then table.insert(toolList, tName) end
 	end
-	local bestTool = pickBest(toolList, collectors)
-	if not bestTool then
-		bestTool = pickBest(BEST_TOOLS_ORDER, collectors)
-	end
+	local bestTool = pickBest(toolList, collectors) or pickBest(BEST_TOOLS_ORDER, collectors)
 	local okEqT, eqTool = pcall(function() return gameApi:Cache("EquippedCollector") end)
 	if bestTool and (not okEqT or eqTool ~= bestTool) then
-		self.lastAction = "Equipping best tool: " .. bestTool
+		self.lastAction = "Equipping best tool (persistent): " .. bestTool
 		pcall(function()
 			if cfg.autoquest then
 				cfg.autoquest.oldtool = bestTool
 				if type(saveConfig) == "function" then saveConfig() end
 			end
 		end)
-		if type(equipCollector) == "function" then
-			task.spawn(function()
-				self.equippingGear = true
-				pcall(equipCollector, bestTool, true)
-				pcall(function() gameApi:CacheSet("EquippedCollector", bestTool) end)
-				self.equippingGear = false
-			end)
-		else
-			pcall(function()
-				gameApi:Event("ItemPackageEvent", "Equip", { Type = bestTool, Category = "Collector" })
-				gameApi:CacheSet("EquippedCollector", bestTool)
-			end)
-		end
+		task.spawn(function()
+			self.equippingGear = true
+			self:EquipItemPersistent(bestTool, "Collector", false)
+			self.equippingGear = false
+		end)
+		return
 	end
 
-	-- 2. Best Accessories (Mask, Boots, Belt, Guards)
+	-- 2. Best Accessories (Mask first via shop walk, then Boots/Belt/Guards)
 	local acc = buildOwnedSet("Accessories")
-	equipAcc(pickBest(BEST_MASKS_ORDER[color] or BEST_MASKS_ORDER.Blue, acc), true)
-	equipAcc(pickBest(BEST_BOOTS_ORDER, acc), false)
-	equipAcc(pickBest(BEST_BELTS_ORDER, acc), false)
-	equipAcc(pickBest(BEST_BLUE_GUARDS_ORDER, acc), false)
-	equipAcc(pickBest(BEST_RED_GUARDS_ORDER, acc), false)
+	local bestMask = pickBest(BEST_MASKS_ORDER[color] or BEST_MASKS_ORDER.Blue, acc)
+	if bestMask and not isWorn(bestMask) then
+		self.lastAction = "Equipping best mask (persistent): " .. bestMask
+		task.spawn(function()
+			self.equippingGear = true
+			self:EquipItemPersistent(bestMask, "Accessory", true)
+			self.equippingGear = false
+		end)
+		return
+	end
+
+	local function equipAcc(name)
+		if name and not isWorn(name) then
+			pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = name, Category = "Accessory" }) end)
+		end
+	end
+	equipAcc(pickBest(BEST_BOOTS_ORDER, acc))
+	equipAcc(pickBest(BEST_BELTS_ORDER, acc))
+	equipAcc(pickBest(BEST_BLUE_GUARDS_ORDER, acc))
+	equipAcc(pickBest(BEST_RED_GUARDS_ORDER, acc))
 
 	-- 3. Best Backpack
 	local bags = buildOwnedSet("Backpacks")
@@ -75270,7 +75311,12 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 			local okCat, resolved = pcall(function() return remoteData:ResolveCategory("backpacks", bestBag, data) end)
 			if okCat and type(resolved) == "string" then cat = resolved end
 		end
-		pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = bestBag, Category = cat }) end)
+		task.spawn(function()
+			self.equippingGear = true
+			self:EquipItemPersistent(bestBag, cat, false)
+			self.equippingGear = false
+		end)
+		return
 	end
 
 	-- 4. Best Sprinkler & Glider
