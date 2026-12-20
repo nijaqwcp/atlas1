@@ -74223,6 +74223,8 @@ AtlasAZ = {
 	lastBlenderCheck = 0,
 	lastSSACheck = 0,
 	lastMaterialHopCheck = 0,
+	lastClaimCheck = 0,
+	claimingHive = false,
 	lastTick = 0,
 	templates = GUIDE_HIVE_TEMPLATES,
 	templateList = GUIDE_TEMPLATE_LIST,
@@ -74546,9 +74548,7 @@ function AtlasAZ:BootstrapSubsystems()
 		if cfg.misc and cfg.kaitun.autoRoboRepair then
 			cfg.misc.roborepair = true
 		end
-		if cfg.combat and cfg.kaitun.autoSproutViciousHop then
-			cfg.combat.vicioushop = true
-		end
+		-- Do NOT force cfg.combat.vicioushop = true at boot; RunMaterialServerHop starts it only when Stinger is missing.
 	end)
 end
 
@@ -74567,21 +74567,25 @@ function AtlasAZ:RedeemGuideCodes()
 	end)
 end
 
--- Step C: Auto-Claim Hive if unowned
+-- Step C: Auto-Claim Hive if unowned (checks real Honeycomb instance, not just cached data)
 function AtlasAZ:EnsureHiveClaimed(data)
 	if not (cfg and cfg.kaitun and cfg.kaitun.autoClaimHive) then return true end
-	local comb = data and data.Honeycomb
-	local hasAny = false
-	if type(comb) == "table" then
-		for _ in pairs(comb) do
-			hasAny = true
-			break
-		end
+	if localPlayer and localPlayer:FindFirstChild("Honeycomb") then
+		self.claimingHive = false
+		return true
 	end
-	if hasAny then return true end
+	local now = os.clock()
+	if self.claimingHive or (now - (self.lastClaimCheck or 0)) < 15 then
+		return false
+	end
 	if type(claimHive) == "function" then
+		self.claimingHive = true
+		self.lastClaimCheck = now
 		self.lastAction = "Claiming empty hive..."
-		pcall(claimHive)
+		task.spawn(function()
+			pcall(claimHive)
+			self.claimingHive = false
+		end)
 	end
 	return false
 end
@@ -76247,7 +76251,7 @@ do
 			end
 
 			_G.loading = nil
-			if cfg.combat.vicioushop and not localPlayer:FindFirstChild("Honeycomb") then
+			if not (cfg.kaitun and cfg.kaitun.enabled and cfg.kaitun.autoClaimHive) and cfg.combat.vicioushop and not localPlayer:FindFirstChild("Honeycomb") then
 				logger.log("Vicious Hop: hoãn mở tổ, kiểm tra Vicious Bee trước")
 			else
 				claimHive()
