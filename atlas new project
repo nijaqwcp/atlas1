@@ -58524,7 +58524,13 @@ end
 								_G.AtlasGroupWarned[name] = true
 								logger.warn(text2, toyColor)
 							end
-							setTimer(name, os.time() + 1800)
+							if cfg and cfg.dispensers then
+								if name == "Honey Dispenser" then cfg.dispensers.honey = false
+								elseif name == "Treat Dispenser" then cfg.dispensers.treat = false
+								elseif name == "Blueberry Dispenser" then cfg.dispensers.blueberry = false
+								elseif name == "Strawberry Dispenser" then cfg.dispensers.strawberry = false end
+							end
+							setTimer(name, os.time() + 3600)
 							return
 						end
 						matchedKey = findMatch(toySelf.messages, text2, true)
@@ -58984,7 +58990,13 @@ end
 									_G.AtlasGroupWarned[name] = true
 									logger.warn(text2, toyColor)
 								end
-								setTimer(name, os.time() + 1800)
+								if cfg and cfg.dispensers then
+									if name == "Honey Dispenser" then cfg.dispensers.honey = false
+									elseif name == "Treat Dispenser" then cfg.dispensers.treat = false
+									elseif name == "Blueberry Dispenser" then cfg.dispensers.blueberry = false
+									elseif name == "Strawberry Dispenser" then cfg.dispensers.strawberry = false end
+								end
+								setTimer(name, os.time() + 3600)
 								return
 							end
 							matchedKey = findMatch(toySelf.messages, text2, true)
@@ -74652,7 +74664,18 @@ function AtlasAZ:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl
 		cfg.toys.wealthclock = true
 	end
 	if cfg.dispensers and totalBees >= 20 then
+		-- Only enable glue dispenser if unlocked (prevent flying to it uselessly before 2 goo badges / 20 bees)
 		cfg.dispensers.glue = true
+	end
+	if cfg.dispensers then
+		local inBssGroup = false
+		pcall(function() inBssGroup = localPlayer and localPlayer:IsInGroup(3982592) or false end)
+		if not inBssGroup then
+			cfg.dispensers.honey = false
+			cfg.dispensers.treat = false
+			cfg.dispensers.strawberry = false
+			cfg.dispensers.blueberry = false
+		end
 	end
 
 	-- Polar Bear: auto-stop at 200 quests; Panda Bear: stop after Star Egg quest if owned/flagged
@@ -75042,10 +75065,15 @@ function AtlasAZ:BootstrapSubsystems()
 			cfg.autoquest.autoclaim = true
 		end
 		if cfg.dispensers then
-			cfg.dispensers.honey = true
-			cfg.dispensers.treat = true
-			cfg.dispensers.strawberry = true
-			cfg.dispensers.blueberry = true
+			local inBssGroup = false
+			pcall(function()
+				inBssGroup = localPlayer and localPlayer:IsInGroup(3982592) or false
+			end)
+			-- Never enable group-locked dispensers if player isn't in BSS Club (3982592)
+			cfg.dispensers.honey = inBssGroup
+			cfg.dispensers.treat = inBssGroup
+			cfg.dispensers.strawberry = inBssGroup
+			cfg.dispensers.blueberry = inBssGroup
 			cfg.dispensers.coconut = true
 			cfg.dispensers.glue = true
 		end
@@ -76837,8 +76865,31 @@ function AtlasAZ_BrickBuffs:Stop(returnHome)
 	self:StopTween()
 	self:UnlockArea()
 	self:ClearConns()
+	-- Reset character after finishing Brick Buffs so all bees return cleanly to the hive
 	if returnHome ~= false then
-		pcall(function() self:Teleport((self.startCF or self.homeCF) + Vector3.new(0, 3, 0)) end)
+		pcall(function()
+			local char = localPlayer and localPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				self.status = "Resetting character so bees return to hive..."
+				if AtlasAZ then AtlasAZ.lastAction = self.status end
+				hum.Health = 0
+				local done = false
+				local conn
+				conn = localPlayer.CharacterAdded:Connect(function()
+					done = true
+					if conn then conn:Disconnect() end
+				end)
+				local t0 = os.clock()
+				while not done and (os.clock() - t0) < 6 do
+					task.wait(0.1)
+				end
+				if conn and conn.Connected then conn:Disconnect() end
+				task.wait(0.5)
+			else
+				self:Teleport((self.startCF or self.homeCF) + Vector3.new(0, 3, 0))
+			end
+		end)
 	end
 	if cfg and cfg.kaitun then
 		cfg.kaitun.autoBrickBuffs = false
