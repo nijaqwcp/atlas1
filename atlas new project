@@ -58403,6 +58403,15 @@ end
 							setTimer(name, os.time() + 30)
 							return
 						end
+						if string.find(text2, "join the group", 1, true) or string.find(text2, "bee swarm simulator club", 1, true) then
+							_G.AtlasGroupWarned = _G.AtlasGroupWarned or {}
+							if not _G.AtlasGroupWarned[name] then
+								_G.AtlasGroupWarned[name] = true
+								logger.warn(text2, toyColor)
+							end
+							setTimer(name, os.time() + 1800)
+							return
+						end
 						matchedKey = findMatch(toySelf.messages, text2, true)
 						if matchedKey then
 							if isPlaybookToysManaged() then
