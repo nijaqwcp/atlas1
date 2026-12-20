@@ -4190,6 +4190,8 @@ end))
 		local pendingLogs = {}
 		local consoleLines = {}
 		local consoleLabels = {}
+		local lastLogLevel, lastLogBody, lastLogLabel = nil, nil, nil
+		local lastLogCount = 0
 
 		logger.print = function(level, textColor3, ...)
 			local args = { ... }
@@ -4220,20 +4222,36 @@ end))
 			local prefix = "[" .. os.date("%X") .. "] [" .. level .. "] "
 			local atBottom = ScrollingFrame.CanvasPosition.Y >= ScrollingFrame.AbsoluteCanvasSize.Y - ScrollingFrame.AbsoluteWindowSize.Y - 5
 
+			local isSingleLine = (level ~= "Table") and not string.find(message, "\n", 1, true)
 			for match in string.gmatch(message, "([^\n]+)") do
-				local text = prefix .. match
-				local textSize = TextService:GetTextSize(text, 14, Enum.Font.Ubuntu, Vector2.new(math.huge, 0))
-				prefix = ""
-				local TextLabel3 = Instance.new("TextLabel")
-				TextLabel3.BackgroundTransparency = 1
-				TextLabel3.Font = Enum.Font.Ubuntu
-				TextLabel3.Text = text
-				TextLabel3.TextSize = 14
-				TextLabel3.TextColor3 = textColor3
-				TextLabel3.TextXAlignment = Enum.TextXAlignment.Left
-				TextLabel3.Size = UDim2.new(0, textSize.X, 0, 15)
-				TextLabel3.Parent = ScrollingFrame
-				table.insert(consoleLabels, TextLabel3)
+				if isSingleLine and lastLogLabel and lastLogLabel.Parent and consoleLabels[#consoleLabels] == lastLogLabel and level == lastLogLevel and match == lastLogBody then
+					lastLogCount = lastLogCount + 1
+					local text = prefix .. match .. " (x" .. tostring(lastLogCount) .. ")"
+					local textSize = TextService:GetTextSize(text, 14, Enum.Font.Ubuntu, Vector2.new(math.huge, 0))
+					lastLogLabel.Text = text
+					lastLogLabel.TextColor3 = textColor3
+					lastLogLabel.Size = UDim2.new(0, textSize.X, 0, 15)
+					prefix = ""
+				else
+					local text = prefix .. match
+					local textSize = TextService:GetTextSize(text, 14, Enum.Font.Ubuntu, Vector2.new(math.huge, 0))
+					prefix = ""
+					local TextLabel3 = Instance.new("TextLabel")
+					TextLabel3.BackgroundTransparency = 1
+					TextLabel3.Font = Enum.Font.Ubuntu
+					TextLabel3.Text = text
+					TextLabel3.TextSize = 14
+					TextLabel3.TextColor3 = textColor3
+					TextLabel3.TextXAlignment = Enum.TextXAlignment.Left
+					TextLabel3.Size = UDim2.new(0, textSize.X, 0, 15)
+					TextLabel3.Parent = ScrollingFrame
+					table.insert(consoleLabels, TextLabel3)
+					if isSingleLine then
+						lastLogLevel, lastLogBody, lastLogLabel, lastLogCount = level, match, TextLabel3, 1
+					else
+						lastLogLevel, lastLogBody, lastLogLabel, lastLogCount = nil, nil, nil, 0
+					end
+				end
 
 				if not state.disconnect and not (not cfg.webhook.dashboard or cfg.webhook.key == "") then
 					local insert = table.insert
