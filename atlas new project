@@ -282,6 +282,12 @@ local cfg = {
 		altSkipWastefulGear = true,
 		commandoLeechMode = false,
 		autoBrickBuffs = false,
+		altWealthClock5 = true,
+		altGlueDispenser20 = true,
+		altViciousCrab = true,
+		altBossGates = true,
+		altPolarStop200 = true,
+		altPandaStopStarEgg = true,
 		vietnameseUI = true,
 		statusText = "Initializing Zero-Touch A-Z...",
 		resolvedTeamText = "Auto Detect",
@@ -74537,35 +74543,38 @@ function AtlasAZ:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl
 		end
 	end
 
-	-- 2. Base safe combat gating + smart Alt Automation rules
-	local discoveredTypes = self:CountGiftedDiscovered(data)
+	-- 2. Base safe combat gating + toggleable Alt Automation rules
 	local totalBeeTypes = 0
 	if type(data and data.DiscoveredBees) == "table" then
 		for _ in pairs(data.DiscoveredBees) do totalBeeTypes = totalBeeTypes + 1 end
 	end
-	if cfg.toys and (totalBeeTypes >= 5 or totalBees >= 5) then
+	if cfg.kaitun.altWealthClock5 and cfg.toys and (totalBeeTypes >= 5 or totalBees >= 5) then
 		cfg.toys.wealthclock = true
 	end
-	if cfg.dispensers and totalBees >= 20 then
+	if cfg.kaitun.altGlueDispenser20 and cfg.dispensers and totalBees >= 20 then
 		cfg.dispensers.glue = true
 	end
 
 	-- Polar Bear: auto-stop at 200 quests; Panda Bear: stop after Star Egg quest if owned/flagged
 	if cfg.autoquest then
-		local qStats = data and data.Totals and data.Totals.Quests
-		if type(qStats) == "table" then
-			local polarDone = tonumber(qStats["Polar Bear"]) or 0
-			if polarDone >= 200 then
-				cfg.autoquest.polarbear = false
+		if cfg.kaitun.altPolarStop200 then
+			local qStats = data and data.Totals and data.Totals.Quests
+			if type(qStats) == "table" then
+				local polarDone = tonumber(qStats["Polar Bear"]) or 0
+				if polarDone >= 200 then
+					cfg.autoquest.polarbear = false
+				end
 			end
 		end
-		local flags = data and data.Flags
-		if type(flags) == "table" then
-			for _, f in ipairs(flags) do
-				local sf = string.lower(tostring(f))
-				if string.find(sf, "panda", 1, true) and string.find(sf, "star", 1, true) then
-					cfg.autoquest.pandabear = false
-					break
+		if cfg.kaitun.altPandaStopStarEgg then
+			local flags = data and data.Flags
+			if type(flags) == "table" then
+				for _, f in ipairs(flags) do
+					local sf = string.lower(tostring(f))
+					if string.find(sf, "panda", 1, true) and string.find(sf, "star", 1, true) then
+						cfg.autoquest.pandabear = false
+						break
+					end
 				end
 			end
 		end
@@ -74580,18 +74589,26 @@ function AtlasAZ:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl
 		cfg.combat.killMantis = false
 		cfg.combat.killScorpion = false
 		cfg.combat.killWerewolf = false
-		-- Match smart Alt Automation level gates: King Beetle Lv7, Tunnel Bear Lv9, Crab when Vicious ready / Lv11+
-		cfg.combat.killkingbeetle = (avgLevel >= 7 or totalBees >= 15)
-		cfg.combat.killtunnelbear = (avgLevel >= 9 or totalBees >= 30)
-		local hasHighVicious = false
-		local cells = self:ParseHoneycomb(data)
-		for _, c in ipairs(cells) do
-			if c.type == "Vicious" and c.lvl >= 11 then
-				hasHighVicious = true
-				break
-			end
+		if cfg.kaitun.altBossGates then
+			cfg.combat.killkingbeetle = (avgLevel >= 7 or totalBees >= 15)
+			cfg.combat.killtunnelbear = (avgLevel >= 9 or totalBees >= 30)
+		else
+			cfg.combat.killkingbeetle = (totalBees >= 15)
+			cfg.combat.killtunnelbear = (totalBees >= 20 and avgLevel >= 8)
 		end
-		cfg.combat.killcrab = (totalBees >= 35 and (hasHighVicious or avgLevel >= 11))
+		if cfg.kaitun.altViciousCrab then
+			local hasHighVicious = false
+			local cells = self:ParseHoneycomb(data)
+			for _, c in ipairs(cells) do
+				if c.type == "Vicious" and c.lvl >= 11 then
+					hasHighVicious = true
+					break
+				end
+			end
+			cfg.combat.killcrab = (totalBees >= 35 and (hasHighVicious or avgLevel >= 11))
+		else
+			cfg.combat.killcrab = (totalBees >= 35 and avgLevel >= 11)
+		end
 		cfg.combat.killmondochick = (totalBees >= 25 and avgLevel >= 9)
 		cfg.combat.killcommando = (cfg.kaitun.commandoLeechMode == true) or (totalBees >= 20 and avgLevel >= 9)
 		cfg.combat.killvicious = (totalBees >= 10)
@@ -75352,16 +75369,18 @@ function AtlasAZ:RunLevelingStep(data, cells, totalBees, missingTotal, targetTpl
 	-- Guide 1 §4.1: before 50 slots, ONLY level Vicious to Lv12 for Coconut Crab; avoid burning honey on levels
 	local targetLv = (targetTpl and targetTpl.targetLevel) or 15
 	local pick = nil
-	-- Always prioritize leveling Vicious up to max(12, highest bee) for Coconut Crab / Tunnel Bear
-	local highestLv = 1
-	for _, c in ipairs(cells) do
-		if c.lvl > highestLv then highestLv = c.lvl end
-	end
-	local viciousTarget = math.max(12, highestLv)
-	for _, c in ipairs(cells) do
-		if c.type == "Vicious" and c.lvl < viciousTarget then
-			pick = c
-			break
+	-- Always prioritize leveling Vicious up to max(12, highest bee) when altViciousCrab is enabled
+	if cfg.kaitun.altViciousCrab then
+		local highestLv = 1
+		for _, c in ipairs(cells) do
+			if c.lvl > highestLv then highestLv = c.lvl end
+		end
+		local viciousTarget = math.max(12, highestLv)
+		for _, c in ipairs(cells) do
+			if c.type == "Vicious" and c.lvl < viciousTarget then
+				pick = c
+				break
+			end
 		end
 	end
 	if not pick and totalBees < maxSlots then
@@ -79677,6 +79696,14 @@ end
 					ui.Notify("Atlas A-Z", (AtlasAZ.resolvedTeam or "?") .. " | " .. (AtlasAZ.stageName or "Evaluated"))
 				end
 			end, 140)
+
+			local azAltFolder = toys.AddFolder("Alt Automation Rules", true)
+			azAltFolder.AddSwitch("Enable Wealth Clock At 5 Bee Types", nil, "kaitun", "altWealthClock5")
+			azAltFolder.AddSwitch("Enable Glue Dispenser When Unlocked", nil, "kaitun", "altGlueDispenser20")
+			azAltFolder.AddSwitch("Vicious Lv By Highest + Crab After Vicious", nil, "kaitun", "altViciousCrab")
+			azAltFolder.AddSwitch("Boss Gates (King Beetle Lv7 / Tunnel Bear Lv9)", nil, "kaitun", "altBossGates")
+			azAltFolder.AddSwitch("Polar Bear: Stop At 200 Quests", nil, "kaitun", "altPolarStop200")
+			azAltFolder.AddSwitch("Panda Bear: Stop After Star Egg Quest", nil, "kaitun", "altPandaStopStarEgg")
 
 			task.spawn(function()
 				while true do
