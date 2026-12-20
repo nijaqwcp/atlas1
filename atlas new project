@@ -76704,13 +76704,17 @@ end
 
 function AtlasAZ_BrickBuffs:FindBuyButton(def)
 	local minigame = workspace:FindFirstChild("ClassicMinigame")
-	if not minigame then
-		brickLogOnce("no_minigame", "workspace.ClassicMinigame not found (are you inside Classic Minigame?)")
-		return nil, nil
-	end
-	local buttons = minigame:FindFirstChild("TycoonButtons")
+	local buttons = minigame and minigame:FindFirstChild("TycoonButtons")
 	if not buttons then
-		brickLogOnce("no_buttons", "ClassicMinigame.TycoonButtons not found")
+		-- Fallback in case ClassicMinigame is nested or renamed
+		buttons = workspace:FindFirstChild("TycoonButtons", true)
+	end
+	if not buttons then
+		if not minigame then
+			brickLogOnce("no_minigame", "workspace.ClassicMinigame / TycoonButtons not found (wait for Classic Minigame to load or join it first)")
+		else
+			brickLogOnce("no_buttons", "ClassicMinigame.TycoonButtons not found")
+		end
 		return nil, nil
 	end
 	local entry = buttons:FindFirstChild("Buy " .. def.name)
