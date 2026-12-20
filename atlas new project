@@ -74826,9 +74826,27 @@ function AtlasAZ:StarHasPassive(starAmulet, wanted)
 	return string.find(raw, wanted, 1, true) ~= nil
 end
 
+local EARLY_GAME_KEEP_BEES = {
+	Buoyant = true, Tadpole = true, Fuzzy = true, Vector = true, Precise = true, Spicy = true,
+	Baby = true, Music = true, Carpenter = true, Bubble = true, Frosty = true,
+	Ninja = true, Diamond = true, Looker = true, Commander = true, Bucko = true, Riley = true,
+}
+
 function AtlasAZ:IsBeeProtected(cell, tpl)
 	if not cell then return true end
 	if PROTECTED_EVENT_BEES[cell.type] then return true end
+	-- Always protect Mythic bees before Endgame morph completes
+	if cell.type == "Buoyant" or cell.type == "Tadpole" or cell.type == "Fuzzy"
+		or cell.type == "Vector" or cell.type == "Precise" or cell.type == "Spicy" then
+		if self.stage < 3 or (tpl and tpl.bees and (tpl.bees[cell.type] or 0) > 0) then
+			return true
+		end
+	end
+	-- Before SSA (Stage 0-1): protect ALL Gifted bees (40/40 discovery) and strong early-game bees
+	if self.stage <= 1 then
+		if cell.gifted then return true end
+		if EARLY_GAME_KEEP_BEES[cell.type] then return true end
+	end
 	if tpl and tpl.bees and (tpl.bees[cell.type] or 0) > 0 then
 		return true
 	end
