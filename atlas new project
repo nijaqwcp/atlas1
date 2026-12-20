@@ -76037,18 +76037,57 @@ local AZ_MATERIAL_FAST_TWEEN_IDS = {
 	Oil = "2545746569",
 }
 
+local AZ_RARE_EGG_NAMES = {
+	["2007771339"] = "Star Egg",
+	["4520739302"] = "Mythic Egg",
+	["1471850677"] = "Diamond Egg",
+	["1471849394"] = "Gold Egg",
+	["1987255318"] = "Gifted Gold Egg",
+	["1987257040"] = "Gifted Diamond Egg",
+	["6134473023"] = "Gifted Mythic Egg",
+	["2028603146"] = "Star Treat",
+}
+
+local AZ_MATERIAL_TO_UI_NAME = {
+	TropicalDrink = "Tropical Drink",
+	SuperSmoothie = "Super Smoothie",
+	PurplePotion = "Purple Potion",
+	LoadedDice = "Loaded Dice",
+	CausticWax = "Caustic Wax",
+	SwirledWax = "Swirled Wax",
+	Turpentine = "Turpentine",
+	Neonberry = "Neonberry",
+	CloudVial = "Cloud Vial",
+	BlueExtract = "Blue Extract",
+	RedExtract = "Red Extract",
+	StarJelly = "Star Jelly",
+	MagicBean = "Magic Bean",
+	Enzymes = "Enzymes",
+	Glitter = "Glitter",
+	Glue = "Glue",
+	Oil = "Oil",
+}
+
 function AtlasAZ:SyncFastTweenRares()
 	if not (cfg and cfg.kaitun and cfg.kaitun.enabled) then return end
 	if cfg.detected then
+		local wasOn = cfg.detected.fastraretween == true
 		cfg.detected.fastraretween = true
+		if not wasOn and controls and controls["Fast Tween To Rares"] and type(controls["Fast Tween To Rares"].Set) == "function" then
+			pcall(function() controls["Fast Tween To Rares"].Set(true) end)
+		end
 	end
 	if not state then return end
 	if type(state.rares) ~= "table" then
 		state.rares = {}
 	end
+	local uiNames = {}
 	-- 1. Always keep Star Egg, Mythic Egg, Diamond Egg, Gold Egg, Gifted Eggs, Star Treat enabled
 	for iconId in pairs(AZ_RARE_EGG_ICONS) do
 		state.rares[iconId] = true
+		if AZ_RARE_EGG_NAMES[iconId] then
+			uiNames[AZ_RARE_EGG_NAMES[iconId]] = true
+		end
 	end
 	-- 2. Dynamically enable fast-tween for currently missing craft materials, revert when satisfied
 	self.dynamicFastTweenIds = self.dynamicFastTweenIds or {}
@@ -76058,9 +76097,10 @@ function AtlasAZ:SyncFastTweenRares()
 			local iconId = AZ_MATERIAL_FAST_TWEEN_IDS[mat]
 			if iconId and (tonumber(amt) or 0) > 0 then
 				wantedNow[iconId] = mat
-				if not state.rares[iconId] then
-					state.rares[iconId] = true
-					self.dynamicFastTweenIds[iconId] = mat
+				state.rares[iconId] = true
+				self.dynamicFastTweenIds[iconId] = mat
+				if AZ_MATERIAL_TO_UI_NAME[mat] then
+					uiNames[AZ_MATERIAL_TO_UI_NAME[mat]] = true
 				end
 			end
 		end
@@ -76072,6 +76112,23 @@ function AtlasAZ:SyncFastTweenRares()
 			end
 			self.dynamicFastTweenIds[iconId] = nil
 		end
+	end
+	-- 3. Sync UI dropdown & cfg.detected.rares when selection changes
+	local sigParts = {}
+	for k in pairs(uiNames) do table.insert(sigParts, k) end
+	table.sort(sigParts)
+	local sig = table.concat(sigParts, "|")
+	if self.lastRaresSig ~= sig then
+		self.lastRaresSig = sig
+		if cfg.detected then cfg.detected.rares = uiNames end
+		if controls and controls["Rares List"] and type(controls["Rares List"].Set) == "function" then
+			pcall(function() controls["Rares List"].Set(uiNames) end)
+		end
+	end
+	-- Also ensure switch visually stays ON if user opened menu after AtlasAZ booted
+	if controls and controls["Fast Tween To Rares"] and type(controls["Fast Tween To Rares"].Set) == "function" and not self.fastRareSwitchSynced then
+		self.fastRareSwitchSynced = true
+		pcall(function() controls["Fast Tween To Rares"].Set(true) end)
 	end
 end
 
@@ -82385,12 +82442,13 @@ Are you sure you want to enable it?]])
 				local fastRareSwitch = nil
 
 				fastRareSwitch = detectedFolder.AddSwitch("Fast Tween To Rares", function(n)
-					if n and fastRareSwitch and (not now2 or os.clock() - now2 > 4) then
+					if n and fastRareSwitch and not (cfg.kaitun and cfg.kaitun.enabled) and (not now2 or os.clock() - now2 > 4) then
 						now2 = os.clock()
 						fastRareSwitch.Set(false)
 						ui.Notify("Fast Tween To Rares", "This feature is detected and can get you reset.\nAre you sure you want to enable it?")
 					end
 				end, "detected", "fastraretween")
+				controls["Fast Tween To Rares"] = fastRareSwitch
 
 				local eggIconIds = {
 					Sticker = "Sticker",
@@ -82423,7 +82481,7 @@ Are you sure you want to enable it?]])
 					Oil = "2545746569",
 				}
 
-				detectedFolder.AddDropdown("Rares List", eggIconIds, true, function(selectedRares)
+				controls["Rares List"] = detectedFolder.AddDropdown("Rares List", eggIconIds, true, function(selectedRares)
 					local rares = state.rares
 
 					for k, iconId in pairs(eggIconIds) do
