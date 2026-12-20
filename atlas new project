@@ -74352,8 +74352,10 @@ AtlasAZ = {
 	lastAdaptiveCfgCheck = 0,
 	lastClaimCheck = 0,
 	lastEquipCheck = 0,
+	lastTreasureCheck = 0,
 	claimingHive = false,
 	equippingGear = false,
+	collectingTreasures = false,
 	lastTick = 0,
 	templates = GUIDE_HIVE_TEMPLATES,
 	templateList = GUIDE_TEMPLATE_LIST,
@@ -75619,7 +75621,36 @@ function AtlasAZ:EvaluateAmuletPopup(blockingGui)
 	return true
 end
 
--- Step L: Smart Sticker Manager (auto-discard junk stacked stickers safely)
+-- Step L: Auto-Collect Hidden Map Treasures (uses built-in state.hiveProgression:CollectTreasures)
+function AtlasAZ:RunHiddenTreasures(data, totalBees)
+	if self.collectingTreasures or self.equippingGear then return end
+	local now = os.clock()
+	if (now - (self.lastTreasureCheck or 0)) < 120 then return end
+	local folder = workspace:FindFirstChild("TreasureCollectibles")
+	if not folder then return end
+	local hasAny = false
+	for _, tok in ipairs(folder:GetDescendants()) do
+		if tok:IsA("BasePart") and tok.Transparency < 0.99 then
+			hasAny = true
+			break
+		end
+	end
+	if not hasAny then
+		self.lastTreasureCheck = now
+		return
+	end
+	if state and state.hiveProgression and type(state.hiveProgression.CollectTreasures) == "function" then
+		self.collectingTreasures = true
+		self.lastTreasureCheck = now
+		self.lastAction = "Collecting hidden treasures on map..."
+		task.spawn(function()
+			pcall(function() state.hiveProgression:CollectTreasures() end)
+			self.collectingTreasures = false
+		end)
+	end
+end
+
+-- Step M: Smart Sticker Manager (auto-discard junk stacked stickers safely)
 function AtlasAZ:RunStickerManager()
 	if not (cfg and cfg.kaitun and cfg.kaitun.autoStickerManager) then return end
 	local now = os.clock()
@@ -75737,6 +75768,7 @@ function AtlasAZ:Step()
 	end
 	self:RunGiftingStep(data, cells, totalBees)
 	self:RunLevelingStep(data, cells, totalBees, missingTotal, targetTpl)
+	self:RunHiddenTreasures(data, totalBees)
 	self:RunStickerManager()
 
 	-- Sync live status texts back into cfg.kaitun
