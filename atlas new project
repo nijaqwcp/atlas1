@@ -7411,7 +7411,7 @@ end))
 
 	updateAvailableFields = function(forceUpdate)
 		local autoquest = cfg.autoquest
-		local bees = state.bees
+		local bees = tonumber(state.bees) or 0
 		local rbc = cfg.rbc
 
 		for _, fieldName in ipairs({ "Blue Flower Field", "Clover Field", "Dandelion Field", "Sunflower Field", "Mushroom Field" }) do
