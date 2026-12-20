@@ -74537,7 +74537,40 @@ function AtlasAZ:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl
 		end
 	end
 
-	-- 2. Base safe combat gating (reset dynamic material mobs first)
+	-- 2. Base safe combat gating + smart Alt Automation rules
+	local discoveredTypes = self:CountGiftedDiscovered(data)
+	local totalBeeTypes = 0
+	if type(data and data.DiscoveredBees) == "table" then
+		for _ in pairs(data.DiscoveredBees) do totalBeeTypes = totalBeeTypes + 1 end
+	end
+	if cfg.toys and (totalBeeTypes >= 5 or totalBees >= 5) then
+		cfg.toys.wealthclock = true
+	end
+	if cfg.dispensers and totalBees >= 20 then
+		cfg.dispensers.glue = true
+	end
+
+	-- Polar Bear: auto-stop at 200 quests; Panda Bear: stop after Star Egg quest if owned/flagged
+	if cfg.autoquest then
+		local qStats = data and data.Totals and data.Totals.Quests
+		if type(qStats) == "table" then
+			local polarDone = tonumber(qStats["Polar Bear"]) or 0
+			if polarDone >= 200 then
+				cfg.autoquest.polarbear = false
+			end
+		end
+		local flags = data and data.Flags
+		if type(flags) == "table" then
+			for _, f in ipairs(flags) do
+				local sf = string.lower(tostring(f))
+				if string.find(sf, "panda", 1, true) and string.find(sf, "star", 1, true) then
+					cfg.autoquest.pandabear = false
+					break
+				end
+			end
+		end
+	end
+
 	if cfg.combat then
 		cfg.combat.avoidmobs = true
 		cfg.combat.killAphid = true
@@ -74547,9 +74580,18 @@ function AtlasAZ:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl
 		cfg.combat.killMantis = false
 		cfg.combat.killScorpion = false
 		cfg.combat.killWerewolf = false
-		cfg.combat.killkingbeetle = (totalBees >= 15)
-		cfg.combat.killtunnelbear = (totalBees >= 20 and avgLevel >= 8)
-		cfg.combat.killcrab = (totalBees >= 35 and avgLevel >= 11)
+		-- Match smart Alt Automation level gates: King Beetle Lv7, Tunnel Bear Lv9, Crab when Vicious ready / Lv11+
+		cfg.combat.killkingbeetle = (avgLevel >= 7 or totalBees >= 15)
+		cfg.combat.killtunnelbear = (avgLevel >= 9 or totalBees >= 30)
+		local hasHighVicious = false
+		local cells = self:ParseHoneycomb(data)
+		for _, c in ipairs(cells) do
+			if c.type == "Vicious" and c.lvl >= 11 then
+				hasHighVicious = true
+				break
+			end
+		end
+		cfg.combat.killcrab = (totalBees >= 35 and (hasHighVicious or avgLevel >= 11))
 		cfg.combat.killmondochick = (totalBees >= 25 and avgLevel >= 9)
 		cfg.combat.killcommando = (cfg.kaitun.commandoLeechMode == true) or (totalBees >= 20 and avgLevel >= 9)
 		cfg.combat.killvicious = (totalBees >= 10)
@@ -75310,15 +75352,22 @@ function AtlasAZ:RunLevelingStep(data, cells, totalBees, missingTotal, targetTpl
 	-- Guide 1 §4.1: before 50 slots, ONLY level Vicious to Lv12 for Coconut Crab; avoid burning honey on levels
 	local targetLv = (targetTpl and targetTpl.targetLevel) or 15
 	local pick = nil
-	if totalBees < maxSlots then
-		for _, c in ipairs(cells) do
-			if c.type == "Vicious" and c.lvl < 12 then
-				pick = c
-				break
-			end
+	-- Always prioritize leveling Vicious up to max(12, highest bee) for Coconut Crab / Tunnel Bear
+	local highestLv = 1
+	for _, c in ipairs(cells) do
+		if c.lvl > highestLv then highestLv = c.lvl end
+	end
+	local viciousTarget = math.max(12, highestLv)
+	for _, c in ipairs(cells) do
+		if c.type == "Vicious" and c.lvl < viciousTarget then
+			pick = c
+			break
 		end
-		if not pick then return end
-	else
+	end
+	if not pick and totalBees < maxSlots then
+		return
+	end
+	if not pick then
 		-- Guide 1 §1.3.2 priority: Diamonds (if >1) -> Tadpoles (<20) -> Buoyants -> Digital -> Music -> Producers -> Rest
 		local diamondCount = 0
 		for _, c in ipairs(cells) do
