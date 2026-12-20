@@ -4414,6 +4414,54 @@ end))
 		UICorner6.Parent = Frame8
 	end
 
+	do
+		local uiLayoutPath = "atlas/ui_layout.json"
+		local saveToken = 0
+		pcall(function()
+			if isfile and readfile and isfile(uiLayoutPath) then
+				local raw = readfile(uiLayoutPath)
+				local saved = HttpService:JSONDecode(raw)
+				if type(saved) == "table" then
+					local sx = tonumber(saved.sx)
+					local sy = tonumber(saved.sy)
+					if sx and sy and sx >= 300 and sy >= 200 and sx <= 1920 and sy <= 1200 then
+						ImageLabel.Size = UDim2.new(0, sx, 0, sy)
+						vector2 = Vector2.new(sx, sy)
+						vector22 = Vector2.new(sx, sy)
+					end
+					if tonumber(saved.px_s) and tonumber(saved.px_o) and tonumber(saved.py_s) and tonumber(saved.py_o) then
+						ImageLabel.Position = UDim2.new(saved.px_s, saved.px_o, saved.py_s, saved.py_o)
+					end
+				end
+			end
+		end)
+		local function scheduleLayoutSave()
+			saveToken = saveToken + 1
+			local myToken = saveToken
+			task.delay(0.6, function()
+				if myToken ~= saveToken then return end
+				pcall(function()
+					if not writefile then return end
+					if isfolder and makefolder and not isfolder("atlas") then makefolder("atlas") end
+					local sz = ImageLabel.Size
+					local sx = (windowExpanded and sz.X.Offset >= 300) and sz.X.Offset or (vector2 and vector2.X) or 750
+					local sy = (windowExpanded and sz.Y.Offset >= 200) and sz.Y.Offset or (vector2 and vector2.Y) or 400
+					local pos = ImageLabel.Position
+					local payload = {
+						sx = sx, sy = sy,
+						px_s = pos.X.Scale, px_o = pos.X.Offset,
+						py_s = pos.Y.Scale, py_o = pos.Y.Offset,
+					}
+					writefile(uiLayoutPath, HttpService:JSONEncode(payload))
+				end)
+			end)
+		end
+		ImageLabel:GetPropertyChangedSignal("Size"):Connect(function()
+			if windowExpanded then scheduleLayoutSave() end
+		end)
+		ImageLabel:GetPropertyChangedSignal("Position"):Connect(scheduleLayoutSave)
+	end
+
 	local Frame9 = Instance.new("Frame")
 	Frame9.Name = "Resize"
 	Frame9.BackgroundTransparency = 1
