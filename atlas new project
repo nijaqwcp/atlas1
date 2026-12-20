@@ -76919,7 +76919,6 @@ function AtlasAZ_BrickBuffs:Stop(returnHome)
 	self.savedStates = nil
 	if saved then
 		pcall(function()
-			if cfg and cfg.autofarm and saved.autofarm ~= nil then cfg.autofarm.enabled = saved.autofarm end
 			if cfg and cfg.sprouts and saved.sprouts ~= nil then cfg.sprouts.enabled = saved.sprouts end
 			if cfg and cfg.sprouts and saved.sproutHop ~= nil then cfg.sprouts.hop = saved.sproutHop end
 			if cfg and cfg.combat and saved.viciousHop ~= nil then cfg.combat.vicioushop = saved.viciousHop end
@@ -76932,6 +76931,17 @@ function AtlasAZ_BrickBuffs:Stop(returnHome)
 			end
 		end)
 	end
+	pcall(function()
+		if cfg and cfg.autofarm then
+			cfg.autofarm.enabled = true
+		end
+		if controls and controls["Autofarm"] and type(controls["Autofarm"].Set) == "function" then
+			controls["Autofarm"].Set(true)
+		end
+		if not (state and state.stop) and threads and threads.Get and threads.Add and autofarmLoop and not threads:Get("Autofarm") then
+			threads:Add("Autofarm", autofarmLoop)
+		end
+	end)
 	self.status = "Idle"
 	if AtlasAZ then
 		AtlasAZ.lastAction = "Brick Buffs done -> Resuming progression"
@@ -76960,6 +76970,12 @@ function AtlasAZ_BrickBuffs:Start()
 	}
 	pcall(function()
 		if cfg and cfg.autofarm then cfg.autofarm.enabled = false end
+		if controls and controls["Autofarm"] and type(controls["Autofarm"].Set) == "function" then
+			controls["Autofarm"].Set(false)
+		end
+		if threads and threads.Get and threads.Cancel and threads:Get("Autofarm") then
+			threads:Cancel("Autofarm")
+		end
 		if cfg and cfg.sprouts then
 			cfg.sprouts.enabled = false
 			cfg.sprouts.hop = false
