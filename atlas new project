@@ -59219,7 +59219,7 @@ end
 		useDispensers = function(v139)
 			if refreshProgressionGates then refreshProgressionGates() end
 			local value = localPlayer.CoreStats.Honey.Value
-			local bees = state.bees
+			local bees = tonumber(state.bees) or 0
 
 			if cfg.dispensers.honey then
 				toyUse:Do("Honey Dispenser")
@@ -62540,7 +62540,7 @@ do
 
 		v127 = function()
 			local combat = cfg.combat
-			local bees = state.bees
+			local bees = tonumber(state.bees) or 0
 
 			if not (not cfg.stickbug.enabled or cfg.vars.movement ~= "Tween") and not (state.roboRepair and state.roboRepair:IsActive()) then
 				stickBugChallenge()
@@ -63720,7 +63720,7 @@ do
 				return
 			end
 			local combat = cfg.combat
-			local bees = state.bees
+			local bees = tonumber(state.bees) or 0
 
 			if not (not combat.killWerewolf or not (bees >= 15)) then
 				v131("WerewolfCave")
@@ -67546,7 +67546,7 @@ do
 								end
 							else
 								local value = localPlayer.CoreStats.Honey.Value
-								local bees = state.bees
+								local bees = tonumber(state.bees) or 0
 
 								if bees >= 30 and value > 5000000 and (Lighting.ClockTime >= 19 or Lighting.ClockTime <= 5) and (cfg.vars.movement == "Tween" or getHumanoid().WalkSpeed < 50) then
 									toyUse:Do("Night Memory Match")
