@@ -225,6 +225,7 @@ local cfg = {
 		zeroTouch = true,
 		team = "Auto Detect",
 		autoSwitchGuide = true,
+		autoAdaptiveConfig = true,
 		autoMaterialHop = true,
 		target = "Main Blue (Pre-RBC Boost)",
 		macroWithOthers = false,
@@ -284,6 +285,7 @@ local cfg = {
 		statusText = "Initializing Zero-Touch A-Z...",
 		resolvedTeamText = "Auto Detect",
 		activeGuideText = "Scanning...",
+		activeConfigText = "Initializing...",
 		hopStatusText = "Idle",
 		hiveDiffText = "Waiting for scan...",
 		nextActionText = "Waiting...",
@@ -74199,6 +74201,109 @@ local SPROUT_HOP_MATERIALS = {
 	TropicalDrink = true,
 }
 
+-- Dynamic Stage & Material Adaptive Config Rules (uses verified TRoLas cfg.* keys)
+local MATERIAL_FARM_RULES = {
+	Blueberry = {
+		fields = { { minBees = 15, name = "Pine Tree Forest" }, { minBees = 5, name = "Bamboo Field" }, { minBees = 0, name = "Blue Flower Field" } },
+		mobs = { "killRhinoBeetle", "killMantis", "killkingbeetle" },
+		sprout = true,
+	},
+	BlueExtract = {
+		fields = { { minBees = 15, name = "Pine Tree Forest" }, { minBees = 5, name = "Bamboo Field" }, { minBees = 0, name = "Blue Flower Field" } },
+		mobs = { "killRhinoBeetle", "killMantis", "killkingbeetle", "killtunnelbear" },
+		sprout = true,
+	},
+	Strawberry = {
+		fields = { { minBees = 15, name = "Rose Field" }, { minBees = 5, name = "Strawberry Field" }, { minBees = 0, name = "Mushroom Field" } },
+		mobs = { "killLadybug", "killScorpion", "killkingbeetle" },
+		sprout = true,
+	},
+	RedExtract = {
+		fields = { { minBees = 15, name = "Rose Field" }, { minBees = 5, name = "Strawberry Field" }, { minBees = 0, name = "Mushroom Field" } },
+		mobs = { "killLadybug", "killScorpion", "killkingbeetle", "killtunnelbear" },
+		sprout = true,
+	},
+	Pineapple = {
+		fields = { { minBees = 10, name = "Pineapple Patch" }, { minBees = 0, name = "Sunflower Field" } },
+		mobs = { "killMantis", "killWerewolf", "killSpider" },
+		sprout = true,
+	},
+	Enzymes = {
+		fields = { { minBees = 10, name = "Pineapple Patch" }, { minBees = 0, name = "Sunflower Field" } },
+		mobs = { "killMantis", "killWerewolf", "killSpider", "killtunnelbear" },
+		sprout = true,
+	},
+	SunflowerSeed = {
+		fields = { { minBees = 0, name = "Sunflower Field" } },
+		mobs = { "killRhinoBeetle", "killSpider", "killWerewolf" },
+		sprout = true,
+	},
+	Oil = {
+		fields = { { minBees = 0, name = "Sunflower Field" } },
+		mobs = { "killRhinoBeetle", "killSpider", "killWerewolf", "killkingbeetle" },
+		sprout = true,
+	},
+	Coconut = {
+		fields = { { minBees = 35, name = "Coconut Field" }, { minBees = 10, name = "Pineapple Patch" }, { minBees = 0, name = "Dandelion Field" } },
+		mobs = { "killcrab", "killtunnelbear" },
+		sprout = true,
+	},
+	TropicalDrink = {
+		fields = { { minBees = 35, name = "Coconut Field" }, { minBees = 10, name = "Pineapple Patch" }, { minBees = 0, name = "Dandelion Field" } },
+		mobs = { "killcrab", "killtunnelbear" },
+		sprout = true,
+	},
+	Gumdrops = {
+		fields = { { minBees = 10, name = "Stump Field" }, { minBees = 15, name = "Pine Tree Forest" }, { minBees = 0, name = "Dandelion Field" } },
+		mobs = { "killWerewolf", "killSpider", "killLadybug", "killRhinoBeetle" },
+		sprout = true,
+	},
+	Glue = {
+		fields = { { minBees = 10, name = "Stump Field" }, { minBees = 15, name = "Pine Tree Forest" }, { minBees = 0, name = "Dandelion Field" } },
+		mobs = { "killWerewolf", "killSpider", "killtunnelbear" },
+		sprout = true,
+		dispenser = "glue",
+	},
+	MoonCharm = {
+		fields = { { minBees = 5, name = "Spider Field" }, { minBees = 0, name = "Clover Field" } },
+		mobs = { "killSpider", "killWerewolf", "killkingbeetle", "killAphid" },
+		sprout = true,
+		nightSprout = true,
+		fireflies = true,
+	},
+	Glitter = {
+		fields = { { minBees = 5, name = "Spider Field" }, { minBees = 0, name = "Clover Field" } },
+		mobs = { "killSpider", "killWerewolf", "killkingbeetle", "killtunnelbear", "killAphid" },
+		sprout = true,
+		nightSprout = true,
+		fireflies = true,
+	},
+	Stinger = {
+		mobs = { "killvicious", "killAphid" },
+		sprout = false,
+	},
+	MagicBean = {
+		mobs = { "killkingbeetle", "killtunnelbear", "killmondochick", "killAphid" },
+		sprout = true,
+		noPlantBean = true,
+	},
+	SoftWax = { mobs = { "killtunnelbear", "killkingbeetle" }, planters = true },
+	HardWax = { mobs = { "killtunnelbear", "killkingbeetle" }, planters = true },
+	SwirledWax = { mobs = { "killtunnelbear", "killkingbeetle" }, planters = true },
+	CausticWax = { mobs = { "killtunnelbear", "killkingbeetle" }, planters = true },
+	Turpentine = { mobs = { "killtunnelbear", "killkingbeetle", "killcrab" }, planters = true },
+}
+
+local function pickFieldForBees(fieldRules, totalBees)
+	if type(fieldRules) ~= "table" then return nil end
+	for _, entry in ipairs(fieldRules) do
+		if totalBees >= (entry.minBees or 0) then
+			return entry.name
+		end
+	end
+	return fieldRules[#fieldRules] and fieldRules[#fieldRules].name or nil
+end
+
 AtlasAZ = {
 	initialized = false,
 	codesRedeemed = false,
@@ -74206,6 +74311,7 @@ AtlasAZ = {
 	stageName = "Bootstrap",
 	resolvedTeam = "Blue",
 	activeGuideName = "Main Blue (Pre-RBC Boost)",
+	activeConfigSummary = "Initializing...",
 	hopStatus = "Idle",
 	lastAction = "Initializing...",
 	nextBuy = "Scanning...",
@@ -74223,6 +74329,7 @@ AtlasAZ = {
 	lastBlenderCheck = 0,
 	lastSSACheck = 0,
 	lastMaterialHopCheck = 0,
+	lastAdaptiveCfgCheck = 0,
 	lastClaimCheck = 0,
 	claimingHive = false,
 	lastTick = 0,
@@ -74354,6 +74461,166 @@ function AtlasAZ:RunMaterialServerHop(data)
 		pcall(function() state.sproutHop:Stop() end)
 	end
 	self.hopStatus = "Idle (no material hop needed)"
+end
+
+-- Dynamic Stage & Material Adaptive Config Switcher
+-- Adjusts cfg.autofarm, cfg.combat, cfg.sprouts, cfg.planters, cfg.dispensers on the fly
+-- to farm the exact bottleneck material (sprouts + mob drops), then reverts to optimal color meta.
+function AtlasAZ:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl)
+	if not (cfg and cfg.kaitun and cfg.kaitun.autoAdaptiveConfig) then
+		self.activeConfigSummary = "Manual (Adaptive Off)"
+		return
+	end
+	local now = os.clock()
+	if (now - (self.lastAdaptiveCfgCheck or 0)) < 15 then return end
+	self.lastAdaptiveCfgCheck = now
+
+	local eggs = data and data.Eggs or {}
+	local magicBeans = tonumber(eggs.MagicBean) or 0
+	local notes = {}
+
+	-- 1. Core autofarm & stage-gated defaults
+	if cfg.autofarm then
+		cfg.autofarm.enabled = true
+		cfg.autofarm.autodig = true
+		cfg.autofarm.autosprinkler = (totalBees >= 5)
+		cfg.autofarm.farmpetals = (totalBees >= 35)
+		cfg.autofarm.farmcoconuts = (totalBees >= 35)
+		cfg.autofarm.farmfireflies = (self.stage <= 1)
+
+		local color = (targetTpl and targetTpl.color) or "Blue"
+		if self.stage >= 2 then
+			cfg.autofarm.farmbubbles = (color == "Blue")
+			cfg.autofarm.autopopstar = (color == "Blue")
+			cfg.autofarm.farmfuzzbombs = (color == "White")
+			cfg.autofarm.autoguidingstar = (targetTpl and targetTpl.ssaPassive == "Guiding Star") or false
+			cfg.autofarm.farmfires = (color == "Red")
+			cfg.autofarm.autoxflame = (color == "Red")
+			cfg.autofarm.autoscorchingstar = (color == "Red")
+			cfg.autofarm.farmprecise = (color == "Red")
+		else
+			cfg.autofarm.farmbubbles = false
+			cfg.autofarm.farmfuzzbombs = false
+			cfg.autofarm.farmfires = false
+		end
+	end
+
+	-- 2. Base safe combat gating (reset dynamic material mobs first)
+	if cfg.combat then
+		cfg.combat.avoidmobs = true
+		cfg.combat.killAphid = true
+		cfg.combat.killLadybug = false
+		cfg.combat.killRhinoBeetle = false
+		cfg.combat.killSpider = false
+		cfg.combat.killMantis = false
+		cfg.combat.killScorpion = false
+		cfg.combat.killWerewolf = false
+		cfg.combat.killkingbeetle = (totalBees >= 15)
+		cfg.combat.killtunnelbear = (totalBees >= 20 and avgLevel >= 8)
+		cfg.combat.killcrab = (totalBees >= 35 and avgLevel >= 11)
+		cfg.combat.killmondochick = (totalBees >= 25 and avgLevel >= 9)
+		cfg.combat.killcommando = (cfg.kaitun.commandoLeechMode == true) or (totalBees >= 20 and avgLevel >= 9)
+		cfg.combat.killvicious = (totalBees >= 10)
+	end
+
+	-- 3. Default sprout/planter state
+	if cfg.sprouts then
+		cfg.sprouts.collect = true
+		cfg.sprouts.enabled = false
+		cfg.sprouts.plant = false
+		cfg.sprouts.plantnight = false
+	end
+	if cfg.planters then
+		cfg.planters.enabled = (totalBees >= 10)
+		if self.stage >= 2 and cfg.kaitun.autoPlanterOptimizer then
+			cfg.planters.optimize = true
+		end
+	end
+
+	-- 4. Find top missing material from AtlasAZ_CraftPlanner and adapt config specifically for it!
+	local topMat, topAmt = nil, 0
+	if AtlasAZ_CraftPlanner and type(AtlasAZ_CraftPlanner.missingMaterials) == "table" then
+		for mat, amt in pairs(AtlasAZ_CraftPlanner.missingMaterials) do
+			if MATERIAL_FARM_RULES[mat] and amt > topAmt then
+				topMat, topAmt = mat, amt
+			end
+		end
+	end
+
+	local chosenField = nil
+	if topMat then
+		local rule = MATERIAL_FARM_RULES[topMat]
+		chosenField = pickFieldForBees(rule.fields, totalBees)
+
+		-- Enable exact mobs/bosses that drop this missing material (respecting safe level gates)
+		local enabledMobs = {}
+		if cfg.combat and type(rule.mobs) == "table" then
+			for _, mobKey in ipairs(rule.mobs) do
+				local allowed = true
+				if mobKey == "killcrab" then allowed = (totalBees >= 35 and avgLevel >= 11)
+				elseif mobKey == "killtunnelbear" then allowed = (totalBees >= 20 and avgLevel >= 8)
+				elseif mobKey == "killkingbeetle" then allowed = (totalBees >= 15)
+				elseif mobKey == "killmondochick" then allowed = (totalBees >= 25 and avgLevel >= 9)
+				elseif mobKey == "killWerewolf" or mobKey == "killMantis" or mobKey == "killScorpion" then allowed = (totalBees >= 15)
+				elseif mobKey == "killSpider" then allowed = (totalBees >= 5)
+				end
+				if allowed then
+					cfg.combat[mobKey] = true
+					table.insert(enabledMobs, string.gsub(mobKey, "^kill", ""))
+				end
+			end
+		end
+
+		-- Enable sprouts/planting when this material drops from sprouts
+		if cfg.sprouts and rule.sprout then
+			cfg.sprouts.enabled = true
+			cfg.sprouts.collect = true
+			cfg.sprouts.plant = (not rule.noPlantBean) and (magicBeans > 2)
+			cfg.sprouts.plantnight = (rule.nightSprout == true)
+			table.insert(notes, cfg.sprouts.plant and "Sprout+Plant" or "Sprout")
+		end
+		if rule.fireflies and cfg.autofarm then
+			cfg.autofarm.farmfireflies = true
+			table.insert(notes, "Fireflies")
+		end
+		if rule.planters and cfg.planters then
+			cfg.planters.enabled = true
+			cfg.planters.optimize = true
+			table.insert(notes, "Planters")
+		end
+		if rule.dispenser and cfg.dispensers then
+			cfg.dispensers[rule.dispenser] = true
+		end
+		if #enabledMobs > 0 then
+			table.insert(notes, "Mobs:" .. table.concat(enabledMobs, "/"))
+		end
+	end
+
+	-- 5. Pick target field: material field when bottlenecked, otherwise Guide template meta field (gate-safe)
+	if not chosenField then
+		local metaField = (targetTpl and targetTpl.field) or "Pine Tree Forest"
+		if metaField == "Coconut Field" and totalBees < 35 then metaField = "Pineapple Patch" end
+		if metaField == "Pepper Patch" and totalBees < 35 then metaField = "Rose Field" end
+		if (metaField == "Pine Tree Forest" or metaField == "Rose Field" or metaField == "Pumpkin Patch") and totalBees < 15 then
+			metaField = (targetTpl and targetTpl.color == "Red") and "Strawberry Field" or "Bamboo Field"
+		end
+		if (metaField == "Bamboo Field" or metaField == "Strawberry Field" or metaField == "Spider Field") and totalBees < 5 then
+			metaField = (targetTpl and targetTpl.color == "Red") and "Mushroom Field" or "Blue Flower Field"
+		end
+		chosenField = metaField
+	end
+
+	if cfg.autofarm and chosenField then
+		cfg.autofarm.field1 = chosenField
+	end
+
+	if topMat then
+		local modeStr = (#notes > 0) and table.concat(notes, " + ") or "Farm"
+		self.activeConfigSummary = string.format("%s | %s (need %s x%d)", tostring(chosenField), modeStr, Viet69Blender.pretty(topMat), math.ceil(topAmt))
+	else
+		local color = (targetTpl and targetTpl.color) or "Blue"
+		self.activeConfigSummary = string.format("%s (%s Meta)", tostring(chosenField), color)
+	end
 end
 
 function AtlasAZ:GetTargetTemplate()
@@ -75084,6 +75351,7 @@ function AtlasAZ:Step()
 
 	self:EnsureHiveSlotsAndEggs(data, totalBees, emptyCell, targetTpl)
 	self:RunGearAndCraftStep(data)
+	self:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl)
 	self:RunMaterialServerHop(data)
 	self:RunEventBeesAndTranslator(data, cells, totalBees)
 	self:RunSSAPipeline(data, giftedDiscovered, targetTpl)
@@ -75099,6 +75367,7 @@ function AtlasAZ:Step()
 	cfg.kaitun.statusText = self.stageName
 	cfg.kaitun.resolvedTeamText = (chosenTeam == "Auto Detect") and ("Auto -> " .. resolvedTeam) or resolvedTeam
 	cfg.kaitun.activeGuideText = targetName
+	cfg.kaitun.activeConfigText = self.activeConfigSummary
 	cfg.kaitun.hopStatusText = self.hopStatus
 	cfg.kaitun.hiveDiffText = self.hiveDiff
 	cfg.kaitun.nextActionText = self.lastAction
@@ -78215,6 +78484,7 @@ end
 			local azTeamLbl = azFolder.AddLabel("Team: Auto Detect")
 			local azStageLbl = azFolder.AddLabel("Stage: Initializing...")
 			local azGuideLbl = azFolder.AddLabel("Active Guide: Scanning...")
+			local azCfgLbl = azFolder.AddLabel("Adaptive Config: Initializing...")
 			local azActionLbl = azFolder.AddLabel("Action: Waiting...")
 			local azBuyLbl = azFolder.AddLabel("Next Gear/Slot: Scanning...")
 			local azBottleLbl = azFolder.AddLabel("Craft Bottleneck: Scanning...")
@@ -78231,6 +78501,7 @@ end
 					AtlasAZ.lastGiftCheck = 0
 					AtlasAZ.lastLevelCheck = 0
 					AtlasAZ.lastMaterialHopCheck = 0
+					AtlasAZ.lastAdaptiveCfgCheck = 0
 					pcall(function() AtlasAZ:Step() end)
 					ui.Notify("Atlas A-Z", (AtlasAZ.resolvedTeam or "?") .. " | " .. (AtlasAZ.stageName or "Evaluated"))
 				end
@@ -78239,6 +78510,7 @@ end
 			-- Collapsed by default so beginners only need Select Team / Role
 			local azAdvFolder = toys.AddFolder("Atlas A-Z Advanced", true)
 			azAdvFolder.AddSwitch("Auto Switch Guide by Stage", nil, "kaitun", "autoSwitchGuide")
+			azAdvFolder.AddSwitch("Auto Adaptive Config (Sprout/Mob/Field)", nil, "kaitun", "autoAdaptiveConfig")
 			azAdvFolder.AddDropdown("Manual Guide Override", AtlasAZ.templateList, cfg.kaitun.target, function(val)
 				cfg.kaitun.autoSwitchGuide = false
 				cfg.kaitun.target = val
@@ -78263,6 +78535,7 @@ end
 						if azTeamLbl then azTeamLbl.Text = "Team: " .. tostring(cfg.kaitun.resolvedTeamText) end
 						if azStageLbl then azStageLbl.Text = "Stage: " .. tostring(cfg.kaitun.statusText) end
 						if azGuideLbl then azGuideLbl.Text = "Active Guide: " .. tostring(cfg.kaitun.activeGuideText) end
+						if azCfgLbl then azCfgLbl.Text = "Adaptive Config: " .. tostring(cfg.kaitun.activeConfigText) end
 						if azActionLbl then azActionLbl.Text = "Action: " .. tostring(cfg.kaitun.nextActionText) end
 						if azBuyLbl then azBuyLbl.Text = "Next Gear/Slot: " .. tostring(cfg.kaitun.nextBuyText) end
 						if azBottleLbl then azBottleLbl.Text = tostring(cfg.kaitun.brainBottleneckText) end
