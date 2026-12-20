@@ -75621,33 +75621,151 @@ function AtlasAZ:EvaluateAmuletPopup(blockingGui)
 	return true
 end
 
--- Step L: Auto-Collect Hidden Map Treasures (uses built-in state.hiveProgression:CollectTreasures)
+-- Step L: Auto-Collect Hidden Map Treasures (incl. Gold Egg in Spider/Werewolf Cave & Diamond Egg under Onett)
+local AZ_HIDDEN_TREASURE_WAYPOINTS = {
+	{ key = "TicketTent", bees = 0, treasureId = "TicketTent", pos = Vector3.new(-234, 18, 344) },
+	{ key = "Mushroom", bees = 0, treasureId = "Mushroom", pos = Vector3.new(-90, 5, 112) },
+	{ key = "Strawberry", bees = 5, treasureId = "Strawberry", pos = Vector3.new(-178, 22, -10) },
+	{ key = "SpiderTix", bees = 5, treasureId = "SpiderTix", pos = Vector3.new(-42, 20, -10) },
+	{ key = "Bamboo", bees = 5, treasureId = "Bamboo", pos = Vector3.new(132, 22, -28) },
+	{ key = "PATreat", bees = 10, treasureId = "PATreat", pos = Vector3.new(256, 70, -212) },
+	{ key = "AceBadgeStarJelly", bees = 15, pos = Vector3.new(-376, 82, -63) },
+	{ key = "BlenderStarJelly", bees = 15, pos = Vector3.new(-427, 74, 39) },
+	{ key = "Pumpkin", bees = 15, treasureId = "Pumpkin", pos = Vector3.new(-194, 68, -184) },
+	-- Gold Egg inside Werewolf / Spider cave (15+ bees)
+	{ key = "WerewolfCaveGoldEgg", bees = 15, approach = Vector3.new(102, 76, -146), pos = Vector3.new(49, 70, -135), exitPos = Vector3.new(102, 76, -146), skipCave = true },
+	{ key = "MountainTopLedge", bees = 25, pos = Vector3.new(78, 176, -166) },
+	-- Diamond Egg beneath Onett's quest ledge (30+ bees)
+	{ key = "WorldDiamondEgg30", bees = 30, approach = Vector3.new(38, 204, -256), pos = Vector3.new(38, 145, -265), exitPos = Vector3.new(38, 204, -256) },
+	{ key = "MazeStarJelly35", bees = 35, approach = Vector3.new(-383, 62, 394), pos = Vector3.new(-395, 65, 450) },
+}
+
+local AZ_RARE_EGG_ICONS = {
+	["1471850677"] = true, -- Diamond Egg
+	["1471849394"] = true, -- Gold Egg
+	["2007771339"] = true, -- Star Egg
+	["4520739302"] = true, -- Mythic Egg
+	["1987257040"] = true, -- Gifted Diamond Egg
+	["6134473023"] = true, -- Gifted Mythic Egg
+	["2028603146"] = true, -- Star Treat
+}
+
 function AtlasAZ:RunHiddenTreasures(data, totalBees)
 	if self.collectingTreasures or self.equippingGear then return end
 	local now = os.clock()
 	if (now - (self.lastTreasureCheck or 0)) < 120 then return end
-	local folder = workspace:FindFirstChild("TreasureCollectibles")
-	if not folder then return end
-	local hasAny = false
-	for _, tok in ipairs(folder:GetDescendants()) do
-		if tok:IsA("BasePart") and tok.Transparency < 0.99 then
-			hasAny = true
-			break
+	self.lastTreasureCheck = now
+
+	-- Always register rare egg icons in state.rares so token collector prioritizes them
+	if state and type(state.rares) == "table" then
+		for iconId in pairs(AZ_RARE_EGG_ICONS) do
+			state.rares[iconId] = true
 		end
 	end
-	if not hasAny then
-		self.lastTreasureCheck = now
-		return
+
+	local collectedMap = {}
+	if data and type(data.Treasures) == "table" then
+		for _, id in ipairs(data.Treasures) do
+			collectedMap[id] = true
+		end
 	end
-	if state and state.hiveProgression and type(state.hiveProgression.CollectTreasures) == "function" then
-		self.collectingTreasures = true
-		self.lastTreasureCheck = now
-		self.lastAction = "Collecting hidden treasures on map..."
-		task.spawn(function()
-			pcall(function() state.hiveProgression:CollectTreasures() end)
-			self.collectingTreasures = false
+	self.checkedTreasureSpots = self.checkedTreasureSpots or {}
+
+	-- Determine if any unvisited waypoint is unlocked for current bee count
+	local pendingSpots = {}
+	for _, spot in ipairs(AZ_HIDDEN_TREASURE_WAYPOINTS) do
+		if totalBees >= (spot.bees or 0) and not self.checkedTreasureSpots[spot.key] then
+			if spot.treasureId and collectedMap[spot.treasureId] then
+				self.checkedTreasureSpots[spot.key] = true
+			else
+				table.insert(pendingSpots, spot)
+			end
+		end
+	end
+
+	-- Also check if TreasureCollectibles currently has visible tokens
+	local tcFolder = workspace:FindFirstChild("TreasureCollectibles")
+	local hasLiveTC = false
+	if tcFolder then
+		for _, tok in ipairs(tcFolder:GetDescendants()) do
+			if tok:IsA("BasePart") and tok.Transparency < 0.99 then
+				hasLiveTC = true
+				break
+			end
+		end
+	end
+
+	if #pendingSpots == 0 and not hasLiveTC then return end
+
+	self.collectingTreasures = true
+	self.lastAction = "Collecting hidden treasures (Gold/Diamond Egg)..."
+	task.spawn(function()
+		pcall(function()
+			local function grabNear(centerPos, radius, skipCave)
+				for _, folderName in ipairs({ "TreasureCollectibles", "Collectibles" }) do
+					local folder = workspace:FindFirstChild(folderName)
+					if folder then
+						for _, tok in ipairs(folder:GetChildren()) do
+							if tok:IsA("BasePart") and tok.Transparency < 0.9 then
+								local dist = centerPos and (tok.Position - centerPos).Magnitude or 0
+								if not centerPos or dist <= (radius or 35) then
+									local dec = tok:FindFirstChild("FrontDecal")
+									local tex = dec and tostring(dec.Texture) or ""
+									local isRare = false
+									for iconId in pairs(AZ_RARE_EGG_ICONS) do
+										if string.find(tex, iconId, 1, true) then isRare = true break end
+									end
+									if folderName == "TreasureCollectibles" or isRare or tok:FindFirstChild("Sparkles") ~= nil then
+										if type(tweenTo) == "function" then
+											pcall(tweenTo, tok.Position + Vector3.new(0, 2, 0), nil, skipCave)
+										elseif type(goTo) == "function" then
+											pcall(goTo, tok.Position + Vector3.new(0, 2, 0), "Hidden Treasure")
+										end
+										task.wait(0.3)
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+
+			-- Pass 1: Visit unlocked waypoints (incl. WerewolfCaveGoldEgg & WorldDiamondEgg30)
+			for _, spot in ipairs(pendingSpots) do
+				self.checkedTreasureSpots[spot.key] = true
+				self.lastAction = "Checking hidden item: " .. spot.key
+				if spot.approach then
+					if type(tweenTo) == "function" then
+						pcall(tweenTo, spot.approach, nil, spot.skipCave)
+					elseif type(goTo) == "function" then
+						pcall(goTo, spot.approach, spot.key)
+					end
+					task.wait(0.2)
+				end
+				if type(tweenTo) == "function" then
+					pcall(tweenTo, spot.pos, nil, spot.skipCave)
+				elseif type(goTo) == "function" then
+					pcall(goTo, spot.pos, spot.key)
+				end
+				task.wait(0.35)
+				grabNear(spot.pos, 40, spot.skipCave)
+				if spot.exitPos then
+					if type(tweenTo) == "function" then
+						pcall(tweenTo, spot.exitPos, nil, spot.skipCave)
+					elseif type(goTo) == "function" then
+						pcall(goTo, spot.exitPos, spot.key)
+					end
+					task.wait(0.2)
+				end
+			end
+
+			-- Pass 2: Sweep any remaining live TreasureCollectibles tokens
+			if hasLiveTC and state and state.hiveProgression and type(state.hiveProgression.CollectTreasures) == "function" then
+				pcall(function() state.hiveProgression:CollectTreasures() end)
+			end
 		end)
-	end
+		self.collectingTreasures = false
+	end)
 end
 
 -- Step M: Smart Sticker Manager (auto-discard junk stacked stickers safely)
