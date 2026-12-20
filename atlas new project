@@ -58539,8 +58539,6 @@ end
 						timeText = string.match(text2, "%(([^)]+)%)")
 						if not timeText then
 							logger.warn(text2, toyColor)
-							toySelf.time[name] = os.clock()
-							setTimer(name, os.time() + 300)
 							return
 						end
 						timeDigits = string.gsub(timeText, "s", "")
@@ -58577,10 +58575,6 @@ end
 							now += tonumber(seconds)
 						end
 
-						if now <= os.time() then
-							now = os.time() + 300
-						end
-						toySelf.time[name] = os.clock()
 						setTimer(name, now)
 						return
 					end
@@ -58699,8 +58693,6 @@ end
 						v157 = string.match(v156, "%(([^)]+)%)")
 						if not v157 then
 							logger.warn(v156, color)
-							toySelf.time[name] = os.clock()
-							setTimer(name, os.time() + 300)
 							return
 						end
 						v158 = string.gsub(v157, "s", "")
@@ -58737,10 +58729,6 @@ end
 							now2 += tonumber(v163)
 						end
 
-						if now2 <= os.time() then
-							now2 = os.time() + 300
-						end
-						toySelf.time[name] = os.clock()
 						setTimer(name, now2)
 					else
 						setTimer(name, nil)
@@ -59011,8 +58999,6 @@ end
 							timeText = string.match(text2, "%(([^)]+)%)")
 							if not timeText then
 								logger.warn(text2, toyColor)
-								toySelf.time[name] = os.clock()
-								setTimer(name, os.time() + 300)
 								return
 							end
 							timeDigits = string.gsub(timeText, "s", "")
@@ -59044,10 +59030,6 @@ end
 								now += tonumber(seconds)
 							end
 
-							if now <= os.time() then
-								now = os.time() + 300
-							end
-							toySelf.time[name] = os.clock()
 							setTimer(name, now)
 							return
 						end
@@ -59164,8 +59146,6 @@ end
 							v157 = string.match(v156, "%(([^)]+)%)")
 							if not v157 then
 								logger.warn(v156, color)
-								toySelf.time[name] = os.clock()
-								setTimer(name, os.time() + 300)
 								return
 							end
 							v158 = string.gsub(v157, "s", "")
@@ -59197,10 +59177,6 @@ end
 								now2 += tonumber(v163)
 							end
 
-							if now2 <= os.time() then
-								now2 = os.time() + 300
-							end
-							toySelf.time[name] = os.clock()
 							setTimer(name, now2)
 						else
 							setTimer(name, nil)
