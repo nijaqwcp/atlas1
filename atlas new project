@@ -74455,8 +74455,8 @@ function AtlasAZ:RunMaterialServerHop(data)
 		return
 	end
 
-	-- Stop idle material hops once materials are satisfied
-	if state and state.viciousHop and state.viciousHop.IsActive and state.viciousHop:IsActive() and not needStinger then
+	-- Stop idle material hops once materials are satisfied (respect manual Vicious Hop toggle)
+	if state and state.viciousHop and state.viciousHop.IsActive and state.viciousHop:IsActive() and not needStinger and not (cfg.combat and cfg.combat.vicioushop) then
 		pcall(function() state.viciousHop:Stop() end)
 	end
 	if state and state.sproutHop and state.sproutHop.IsActive and state.sproutHop:IsActive() and not topSproutMat then
@@ -78649,6 +78649,15 @@ end
 
 			-- Only essential switches that users actually toggle
 			azFolder.AddSwitch("Auto Server Hop for Materials", nil, "kaitun", "autoMaterialHop")
+			azFolder.AddSwitch("Vicious Hop (Server Hop)", function(val)
+				if state and state.viciousHop then
+					if val then
+						pcall(function() state.viciousHop:Start() end)
+					else
+						pcall(function() state.viciousHop:Stop() end)
+					end
+				end
+			end, "combat", "vicioushop")
 			azFolder.AddSwitch("Macro With Others (Early Blue)", nil, "kaitun", "macroWithOthers")
 			azFolder.AddSwitch("Commando Chick Leech (Guide 2)", nil, "kaitun", "commandoLeechMode")
 			azFolder.AddSwitch("Vietnamese UI (Tieng Viet)", nil, "kaitun", "vietnameseUI")
