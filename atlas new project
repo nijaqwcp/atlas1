@@ -74333,6 +74333,7 @@ AtlasAZ = {
 	lastClaimCheck = 0,
 	lastEquipCheck = 0,
 	claimingHive = false,
+	equippingGear = false,
 	lastTick = 0,
 	templates = GUIDE_HIVE_TEMPLATES,
 	templateList = GUIDE_TEMPLATE_LIST,
@@ -74958,13 +74959,23 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 		return char ~= nil and char:FindFirstChild(name) ~= nil
 	end
 
-	local function equipAcc(name)
+	local function equipAcc(name, isMask)
 		if name and not isWorn(name) then
-			pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = name, Category = "Accessory" }) end)
+			if isMask and type(equipAccessory) == "function" then
+				task.spawn(function()
+					self.equippingGear = true
+					pcall(equipAccessory, name, true)
+					self.equippingGear = false
+				end)
+			else
+				pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = name, Category = "Accessory" }) end)
+			end
 		end
 	end
 
-	-- 1. Best Collector (Tool)
+	if self.equippingGear then return end
+
+	-- 1. Best Collector (Tool) - use equipCollector so BSS server validates shop/HQ proximity & persists to DataStore
 	local collectors = buildOwnedSet("Collectors")
 	local color = (targetTpl and targetTpl.color) or "Blue"
 	local toolList = {}
@@ -74977,25 +74988,39 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 	end
 	local bestTool = pickBest(toolList, collectors)
 	if not bestTool then
-		-- Fallback to any endgame tool owned if color mismatch
 		bestTool = pickBest(BEST_TOOLS_ORDER, collectors)
 	end
 	local okEqT, eqTool = pcall(function() return gameApi:Cache("EquippedCollector") end)
 	if bestTool and (not okEqT or eqTool ~= bestTool) then
 		self.lastAction = "Equipping best tool: " .. bestTool
 		pcall(function()
-			gameApi:Event("ItemPackageEvent", "Equip", { Type = bestTool, Category = "Collector" })
-			if cfg.autoquest then cfg.autoquest.oldtool = bestTool end
+			if cfg.autoquest then
+				cfg.autoquest.oldtool = bestTool
+				if type(saveConfig) == "function" then saveConfig() end
+			end
 		end)
+		if type(equipCollector) == "function" then
+			task.spawn(function()
+				self.equippingGear = true
+				pcall(equipCollector, bestTool, true)
+				pcall(function() gameApi:CacheSet("EquippedCollector", bestTool) end)
+				self.equippingGear = false
+			end)
+		else
+			pcall(function()
+				gameApi:Event("ItemPackageEvent", "Equip", { Type = bestTool, Category = "Collector" })
+				gameApi:CacheSet("EquippedCollector", bestTool)
+			end)
+		end
 	end
 
 	-- 2. Best Accessories (Mask, Boots, Belt, Guards)
 	local acc = buildOwnedSet("Accessories")
-	equipAcc(pickBest(BEST_MASKS_ORDER[color] or BEST_MASKS_ORDER.Blue, acc))
-	equipAcc(pickBest(BEST_BOOTS_ORDER, acc))
-	equipAcc(pickBest(BEST_BELTS_ORDER, acc))
-	equipAcc(pickBest(BEST_BLUE_GUARDS_ORDER, acc))
-	equipAcc(pickBest(BEST_RED_GUARDS_ORDER, acc))
+	equipAcc(pickBest(BEST_MASKS_ORDER[color] or BEST_MASKS_ORDER.Blue, acc), true)
+	equipAcc(pickBest(BEST_BOOTS_ORDER, acc), false)
+	equipAcc(pickBest(BEST_BELTS_ORDER, acc), false)
+	equipAcc(pickBest(BEST_BLUE_GUARDS_ORDER, acc), false)
+	equipAcc(pickBest(BEST_RED_GUARDS_ORDER, acc), false)
 
 	-- 3. Best Backpack
 	local bags = buildOwnedSet("Backpacks")
