@@ -267,7 +267,7 @@ local cfg = {
 		autoTranslator = true,
 		eggAndBadgeHunter = true,
 		smartVialPlanters = true,
-		materialBurstMode = false,
+		materialBurstMode = true,
 		optionalPurchaseSkip = true,
 		beesFirstBefore35 = true,
 		gluePlanterOverride = true,
@@ -74331,6 +74331,7 @@ AtlasAZ = {
 	lastMaterialHopCheck = 0,
 	lastAdaptiveCfgCheck = 0,
 	lastClaimCheck = 0,
+	lastEquipCheck = 0,
 	claimingHive = false,
 	lastTick = 0,
 	templates = GUIDE_HIVE_TEMPLATES,
@@ -74894,6 +74895,136 @@ function AtlasAZ:EnsureHiveSlotsAndEggs(data, totalBees, emptyCell, targetTpl)
 	end
 end
 
+-- Step E0: Auto-Equip Best Owned Tool / Backpack / Mask / Boots / Belt / Guards / Sprinkler / Glider
+local BEST_TOOLS_ORDER = {
+	"Scooper", "Rake", "Clippers", "Magnet", "Vacuum", "Super-Scooper",
+	"Pulsar", "Electro-Magnet", "Scissors", "Honey Dipper", "Bubble Wand",
+	"Scythe", "Golden Rake", "Spark Staff", "Porcelain Dipper", "Petal Wand",
+	"Tide Popper", "Dark Scythe", "Gummyballer",
+}
+
+local BEST_BACKPACKS_ORDER = {
+	"Pouch", "Jar", "Backpack", "Canister", "Mega-Jug", "Compressor",
+	"Elite Barrel", "Port-O-Hive", "Blue Port-O-Hive", "Red Port-O-Hive",
+	"Porcelain Port-O-Hive", "Coconut Canister",
+}
+
+local BEST_MASKS_ORDER = {
+	Blue = { "Helmet", "Propeller Hat", "Beekeeper's Mask", "Bubble Mask", "Honey Mask", "Diamond Mask" },
+	Red = { "Helmet", "Propeller Hat", "Beekeeper's Mask", "Fire Mask", "Honey Mask", "Demon Mask" },
+	White = { "Helmet", "Propeller Hat", "Beekeeper's Mask", "Honey Mask", "Gummy Mask" },
+}
+
+local BEST_BOOTS_ORDER = { "Basic Boots", "Hiking Boots", "Beekeeper's Boots", "Coconut Clogs", "Gummy Boots" }
+local BEST_BELTS_ORDER = { "Belt Pocket", "Belt Bag", "Mondo Belt Bag", "Honeycomb Belt", "Petal Belt", "Coconut Belt" }
+local BEST_BLUE_GUARDS_ORDER = { "Looker Guard", "Blue Guard", "Bucko Guard", "Elite Blue Guard", "Cobalt Guard" }
+local BEST_RED_GUARDS_ORDER = { "Brave Guard", "Red Guard", "Riley Guard", "Elite Red Guard", "Crimson Guard" }
+local BEST_SPRINKLERS_ORDER = { "Basic Sprinkler", "Silver Soakers", "Golden Gushers", "Diamond Drenchers", "The Supreme Saturator" }
+local BEST_GLIDERS_ORDER = { "Parachute", "Glider" }
+
+function AtlasAZ:EquipBestGear(data, targetTpl, force)
+	if not (cfg and cfg.kaitun and cfg.kaitun.autoEquipBest) then return end
+	local now = os.clock()
+	if not force and (now - (self.lastEquipCheck or 0)) < 30 then return end
+	self.lastEquipCheck = now
+
+	local function buildOwnedSet(cacheKey)
+		local s = {}
+		local ok, tbl = pcall(function() return gameApi:Cache(cacheKey) end)
+		if ok and type(tbl) == "table" then
+			for k, v in pairs(tbl) do
+				if type(v) == "string" then
+					s[v] = true
+				elseif v == true and type(k) == "string" then
+					s[k] = true
+				end
+			end
+		end
+		return s
+	end
+
+	local function pickBest(orderList, ownedSet)
+		local best = nil
+		for _, itemName in ipairs(orderList or {}) do
+			if ownedSet[itemName] then
+				best = itemName
+			end
+		end
+		return best
+	end
+
+	local char = localPlayer and localPlayer.Character
+	local function isWorn(name)
+		return char ~= nil and char:FindFirstChild(name) ~= nil
+	end
+
+	local function equipAcc(name)
+		if name and not isWorn(name) then
+			pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = name, Category = "Accessory" }) end)
+		end
+	end
+
+	-- 1. Best Collector (Tool)
+	local collectors = buildOwnedSet("Collectors")
+	local color = (targetTpl and targetTpl.color) or "Blue"
+	local toolList = {}
+	for _, tName in ipairs(BEST_TOOLS_ORDER) do
+		local skip = false
+		if tName == "Dark Scythe" and color ~= "Red" then skip = true end
+		if tName == "Tide Popper" and color ~= "Blue" then skip = true end
+		if tName == "Gummyballer" and color ~= "White" then skip = true end
+		if not skip then table.insert(toolList, tName) end
+	end
+	local bestTool = pickBest(toolList, collectors)
+	if not bestTool then
+		-- Fallback to any endgame tool owned if color mismatch
+		bestTool = pickBest(BEST_TOOLS_ORDER, collectors)
+	end
+	local okEqT, eqTool = pcall(function() return gameApi:Cache("EquippedCollector") end)
+	if bestTool and (not okEqT or eqTool ~= bestTool) then
+		self.lastAction = "Equipping best tool: " .. bestTool
+		pcall(function()
+			gameApi:Event("ItemPackageEvent", "Equip", { Type = bestTool, Category = "Collector" })
+			if cfg.autoquest then cfg.autoquest.oldtool = bestTool end
+		end)
+	end
+
+	-- 2. Best Accessories (Mask, Boots, Belt, Guards)
+	local acc = buildOwnedSet("Accessories")
+	equipAcc(pickBest(BEST_MASKS_ORDER[color] or BEST_MASKS_ORDER.Blue, acc))
+	equipAcc(pickBest(BEST_BOOTS_ORDER, acc))
+	equipAcc(pickBest(BEST_BELTS_ORDER, acc))
+	equipAcc(pickBest(BEST_BLUE_GUARDS_ORDER, acc))
+	equipAcc(pickBest(BEST_RED_GUARDS_ORDER, acc))
+
+	-- 3. Best Backpack
+	local bags = buildOwnedSet("Backpacks")
+	for k in pairs(acc) do bags[k] = true end
+	local bestBag = pickBest(BEST_BACKPACKS_ORDER, bags)
+	if bestBag and not isWorn(bestBag) then
+		local cat = "Accessory"
+		if remoteData and type(remoteData.ResolveCategory) == "function" then
+			local okCat, resolved = pcall(function() return remoteData:ResolveCategory("backpacks", bestBag, data) end)
+			if okCat and type(resolved) == "string" then cat = resolved end
+		end
+		pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = bestBag, Category = cat }) end)
+	end
+
+	-- 4. Best Sprinkler & Glider
+	local sprinklers = buildOwnedSet("Sprinklers")
+	local bestSp = pickBest(BEST_SPRINKLERS_ORDER, sprinklers)
+	local okEqS, eqSp = pcall(function() return gameApi:Cache("EquippedSprinkler") end)
+	if bestSp and (not okEqS or eqSp ~= bestSp) then
+		pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = bestSp, Category = "Sprinkler" }) end)
+	end
+
+	local gliders = buildOwnedSet("Parachutes")
+	local bestGl = pickBest(BEST_GLIDERS_ORDER, gliders)
+	if bestGl and not isWorn(bestGl) then
+		pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = bestGl, Category = "Parachute" }) end)
+	end
+end
+
 -- Step E: Auto-Buy & Auto-Equip Gear Route (Guide 1 §4.3-4.8 & Guide 2 Commando Mode)
 function AtlasAZ:RunGearAndCraftStep(data)
 	local route = (cfg and cfg.kaitun and cfg.kaitun.commandoLeechMode) and GUIDE_2_COMMANDO_GEAR_ROUTE or GUIDE_1_BLUE_GEAR_ROUTE
@@ -74965,6 +75096,7 @@ function AtlasAZ:RunGearAndCraftStep(data)
 		local okBuy = pcall(function() return gameApi:Event("ItemPackageEvent", "Purchase", pkg) end)
 		if okBuy and cfg.kaitun.autoEquipBest then
 			pcall(function() gameApi:Event("ItemPackageEvent", "Equip", pkg) end)
+			self:EquipBestGear(data, self:GetTargetTemplate(), true)
 		end
 		return
 	end
@@ -75350,6 +75482,7 @@ function AtlasAZ:Step()
 	self.hiveDiff = string.format("%d bees | Lv%.1f | %d gifted | %d slots to match", totalBees, avgLevel, giftedDiscovered, missingTotal)
 
 	self:EnsureHiveSlotsAndEggs(data, totalBees, emptyCell, targetTpl)
+	self:EquipBestGear(data, targetTpl, false)
 	self:RunGearAndCraftStep(data)
 	self:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl)
 	self:RunMaterialServerHop(data)
@@ -78460,7 +78593,12 @@ do
 end
 
 			-- =================================================================
-			-- ATLAS ULTIMATE A-Z ZERO-TOUCH PROGRESSION UI (TEAM-BASED)
+			-- ATLAS ULTIMATE A-Z ZERO-TOUCH PROGRESSION UI (CLEAN TEAM PANEL)
+			-- Core automation (Buy Slots/Gear/Events, Equip Best Tool/Gear,
+			-- Recursive Craft/Blender, Roll/Morph Hive, Gift/Level Guide Order,
+			-- Redeem Guide 2 Codes, Auto Switch Guide, Adaptive Config,
+			-- Robo Repair, Material Burst) is ALWAYS built into Zero-Touch.
+			-- Only essential user switches stay outside.
 			-- =================================================================
 			local azFolder = toys.AddFolder("Atlas A-Z (Zero-Touch)")
 			azFolder.AddSwitch("Auto Progression A-Z (Zero-Touch)", function(val)
@@ -78469,8 +78607,9 @@ end
 				if val and AtlasAZ then
 					AtlasAZ.initialized = false
 					AtlasAZ:BootstrapSubsystems()
+					AtlasAZ.lastEquipCheck = 0
 				end
-			end, "kaitun", "enabled", { Tooltip = "One-click full A-Z progression. Pick a team or leave Auto Detect." })
+			end, "kaitun", "enabled", { Tooltip = "All-in-one A-Z: Claim Hive, Buy/Equip Best Gear, Craft, Roll, Gift, Level, Adaptive Config." })
 
 			azFolder.AddDropdown("Select Team / Role", AtlasAZ.teamList, cfg.kaitun.team or "Auto Detect", function(val)
 				cfg.kaitun.team = val
@@ -78478,8 +78617,16 @@ end
 				if AtlasAZ then
 					AtlasAZ.lastTick = 0
 					AtlasAZ.lastMaterialHopCheck = 0
+					AtlasAZ.lastAdaptiveCfgCheck = 0
+					AtlasAZ.lastEquipCheck = 0
 				end
 			end)
+
+			-- Only essential switches that users actually toggle
+			azFolder.AddSwitch("Auto Server Hop for Materials", nil, "kaitun", "autoMaterialHop")
+			azFolder.AddSwitch("Macro With Others (Early Blue)", nil, "kaitun", "macroWithOthers")
+			azFolder.AddSwitch("Commando Chick Leech (Guide 2)", nil, "kaitun", "commandoLeechMode")
+			azFolder.AddSwitch("Vietnamese UI (Tieng Viet)", nil, "kaitun", "vietnameseUI")
 
 			local azTeamLbl = azFolder.AddLabel("Team: Auto Detect")
 			local azStageLbl = azFolder.AddLabel("Stage: Initializing...")
@@ -78502,31 +78649,11 @@ end
 					AtlasAZ.lastLevelCheck = 0
 					AtlasAZ.lastMaterialHopCheck = 0
 					AtlasAZ.lastAdaptiveCfgCheck = 0
+					AtlasAZ.lastEquipCheck = 0
 					pcall(function() AtlasAZ:Step() end)
 					ui.Notify("Atlas A-Z", (AtlasAZ.resolvedTeam or "?") .. " | " .. (AtlasAZ.stageName or "Evaluated"))
 				end
 			end, 140)
-
-			-- Collapsed by default so beginners only need Select Team / Role
-			local azAdvFolder = toys.AddFolder("Atlas A-Z Advanced", true)
-			azAdvFolder.AddSwitch("Auto Switch Guide by Stage", nil, "kaitun", "autoSwitchGuide")
-			azAdvFolder.AddSwitch("Auto Adaptive Config (Sprout/Mob/Field)", nil, "kaitun", "autoAdaptiveConfig")
-			azAdvFolder.AddDropdown("Manual Guide Override", AtlasAZ.templateList, cfg.kaitun.target, function(val)
-				cfg.kaitun.autoSwitchGuide = false
-				cfg.kaitun.target = val
-				if AtlasAZ then AtlasAZ.lastTick = 0 end
-			end)
-			azAdvFolder.AddSwitch("Auto Server Hop for Materials", nil, "kaitun", "autoMaterialHop")
-			azAdvFolder.AddSwitch("Macro With Others (Early Blue)", nil, "kaitun", "macroWithOthers")
-			azAdvFolder.AddSwitch("Commando Chick Leech (Guide 2)", nil, "kaitun", "commandoLeechMode")
-			azAdvFolder.AddSwitch("Auto Buy Slots/Gear/Events", nil, "kaitun", "autoSlots")
-			azAdvFolder.AddSwitch("Auto Craft (Recursive Blender)", nil, "kaitun", "autoBlenderRecursive")
-			azAdvFolder.AddSwitch("Auto Roll & Morph Hive", nil, "kaitun", "autoMorphHive")
-			azAdvFolder.AddSwitch("Auto Gift & Level (Guide Order)", nil, "kaitun", "autoGifting")
-			azAdvFolder.AddSwitch("Auto Redeem Guide 2 Codes", nil, "kaitun", "autoRedeemCodes")
-			azAdvFolder.AddSwitch("Auto Robo Repair & Hop Modules", nil, "kaitun", "autoRoboRepair")
-			azAdvFolder.AddSwitch("Material Burst Field Override", nil, "kaitun", "materialBurstMode")
-			azAdvFolder.AddSwitch("Vietnamese UI (Tieng Viet)", nil, "kaitun", "vietnameseUI")
 
 			task.spawn(function()
 				while true do
