@@ -76913,6 +76913,22 @@ function AtlasAZ_BrickBuffs:Start()
 			return #self.buffDefs
 		end
 
+		local function formatEta(sec)
+			if not sec or sec ~= sec or sec == math.huge or sec < 0 then
+				return "--:--"
+			end
+			sec = math.floor(sec)
+			local mins = math.floor(sec / 60)
+			local s = sec % 60
+			if mins >= 60 then
+				return string.format("%02d:%02d:%02d", math.floor(mins / 60), mins % 60, s)
+			end
+			return string.format("%02d:%02d", mins, s)
+		end
+
+		local startBricks = self:GetBricks()
+		local startTick = os.clock()
+
 		while self.running do
 			local maxIdx = getMaxIdx()
 			local totalCost = 0
@@ -76963,6 +76979,8 @@ function AtlasAZ_BrickBuffs:Start()
 				end
 
 				self.buying = false
+				startBricks = self:GetBricks()
+				startTick = os.clock()
 				self:Teleport(CFrame.new(self.farmPos) + Vector3.new(0, 5, 0))
 				task.wait(0.4)
 				if self.running then
@@ -76972,7 +76990,18 @@ function AtlasAZ_BrickBuffs:Start()
 
 			self.progress = totalCost > 0 and math.clamp((totalCost - remaining) / totalCost * 100, 0, 100) or 100
 			if not self.buying then
-				self.status = string.format("Brick Buffs %.0f%% (next: %s %d/%d)", self.progress, def.name, bricks, def.cost)
+				local elapsed = math.max(1, os.clock() - startTick)
+				local gained = bricks - startBricks
+				if gained < 0 then
+					-- Bricks changed externally; reset baseline
+					startBricks = bricks
+					startTick = os.clock()
+					gained = 0
+				end
+				local ratePerSec = gained / elapsed
+				local ratePerMin = ratePerSec * 60
+				local etaStr = (ratePerSec > 0) and formatEta(remaining / ratePerSec) or "--:--"
+				self.status = string.format("Brick %.0f%% | +%.0f/p | ETA %s (%s %d/%d)", self.progress, ratePerMin, etaStr, def.name, bricks, def.cost)
 				if AtlasAZ then AtlasAZ.lastAction = self.status end
 			end
 			task.wait(1)
