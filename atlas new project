@@ -223,6 +223,9 @@ local cfg = {
 	kaitun = {
 		enabled = true,
 		zeroTouch = true,
+		team = "Auto Detect",
+		autoSwitchGuide = true,
+		autoMaterialHop = true,
 		target = "Main Blue (Pre-RBC Boost)",
 		macroWithOthers = false,
 		stage = 0,
@@ -279,6 +282,9 @@ local cfg = {
 		commandoLeechMode = false,
 		vietnameseUI = true,
 		statusText = "Initializing Zero-Touch A-Z...",
+		resolvedTeamText = "Auto Detect",
+		activeGuideText = "Scanning...",
+		hopStatusText = "Idle",
 		hiveDiffText = "Waiting for scan...",
 		nextActionText = "Waiting...",
 		nextBuyText = "Scanning...",
@@ -74163,11 +74169,44 @@ local JUNK_STICKERS_SET = {
 	["Grey Raining Cloud"] = true,
 }
 
+local GUIDE_TEAM_LIST = {
+	"Auto Detect",
+	"Blue",
+	"Tadpole Alt",
+	"Guiding Alt",
+	"Mini Guiding Alt",
+	"Fuzzy Alt",
+	"Balloon Alt",
+	"Attack Alt",
+	"Fuzzy-Guiding Alt",
+	"Buoyant-Guiding Alt",
+}
+
+local SPROUT_HOP_MATERIALS = {
+	MagicBean = true,
+	Blueberry = true,
+	Strawberry = true,
+	SunflowerSeed = true,
+	Pineapple = true,
+	Coconut = true,
+	Gumdrops = true,
+	MoonCharm = true,
+	Glitter = true,
+	Oil = true,
+	Enzymes = true,
+	BlueExtract = true,
+	RedExtract = true,
+	TropicalDrink = true,
+}
+
 AtlasAZ = {
 	initialized = false,
 	codesRedeemed = false,
 	stage = 0,
 	stageName = "Bootstrap",
+	resolvedTeam = "Blue",
+	activeGuideName = "Main Blue (Pre-RBC Boost)",
+	hopStatus = "Idle",
 	lastAction = "Initializing...",
 	nextBuy = "Scanning...",
 	hiveDiff = "Waiting for scan...",
@@ -74183,10 +74222,137 @@ AtlasAZ = {
 	lastStickerCheck = 0,
 	lastBlenderCheck = 0,
 	lastSSACheck = 0,
+	lastMaterialHopCheck = 0,
 	lastTick = 0,
 	templates = GUIDE_HIVE_TEMPLATES,
 	templateList = GUIDE_TEMPLATE_LIST,
+	teamList = GUIDE_TEAM_LIST,
 }
+
+function AtlasAZ:DetectTeamFromHive(counts, totalBees, hasDSA)
+	local fuzzy = counts.Fuzzy or 0
+	local tad = counts.Tadpole or 0
+	local buoy = counts.Buoyant or 0
+	local precise = counts.Precise or 0
+	local spicy = counts.Spicy or 0
+	local cool = counts.Cool or 0
+	local diamond = counts.Diamond or 0
+
+	if precise >= 12 and spicy >= 6 then
+		return "Attack Alt"
+	end
+	if fuzzy >= 10 and cool >= 10 then
+		return "Fuzzy-Guiding Alt"
+	end
+	if buoy >= 14 and cool >= 8 then
+		return "Buoyant-Guiding Alt"
+	end
+	if fuzzy >= 12 and tad < 8 then
+		return "Fuzzy Alt"
+	end
+	if tad >= 10 and fuzzy >= 6 then
+		return "Tadpole Alt"
+	end
+	if buoy >= 24 and tad <= 4 then
+		return "Balloon Alt"
+	end
+	if cool >= 12 and diamond >= 10 and buoy <= 6 then
+		if totalBees <= 42 and hasDSA then
+			return "Mini Guiding Alt"
+		end
+		return "Guiding Alt"
+	end
+	return "Blue"
+end
+
+function AtlasAZ:ResolveGuideForStage(team, stage, totalBees, avgLevel, hasSSA, hasDSA)
+	if team == "Mini Guiding Alt" then
+		return "Mini Guiding Alt (40)"
+	elseif team == "Guiding Alt" then
+		return "Guiding Alt (Lv15)"
+	elseif team == "Tadpole Alt" then
+		if not hasSSA then
+			return "Solo Early Blue"
+		elseif avgLevel >= 19 then
+			return "Tadpole Alt (Lv20)"
+		end
+		return "Tadpole Alt (Lv15)"
+	elseif team == "Fuzzy Alt" then
+		return hasSSA and "Fuzzy Alt" or "Solo Early Blue"
+	elseif team == "Balloon Alt" then
+		return hasSSA and "Balloon Alt" or "Solo Early Blue"
+	elseif team == "Attack Alt" then
+		return hasSSA and "Attack Alt (Mondo/RBC)" or "Solo Early Blue"
+	elseif team == "Fuzzy-Guiding Alt" then
+		return hasSSA and "Fuzzy-Guiding Alt" or "Solo Early Blue"
+	elseif team == "Buoyant-Guiding Alt" then
+		return hasSSA and "Buoyant-Guiding Alt" or "Solo Early Blue"
+	end
+
+	-- Default: Blue Main progression (Guide 1 §4.1 -> §1.1.1 -> §1.1.2 -> §1.1.3)
+	if not hasSSA or totalBees < 50 or avgLevel < 15 then
+		if cfg and cfg.kaitun and cfg.kaitun.macroWithOthers then
+			return "Early Blue w/Others"
+		end
+		return "Solo Early Blue"
+	elseif avgLevel < 18 then
+		return "Main Blue (Pre-RBC Boost)"
+	elseif avgLevel < 20 then
+		return "Main Blue (Semi-Diamond)"
+	else
+		return "Main Blue (Full-Diamond)"
+	end
+end
+
+function AtlasAZ:RunMaterialServerHop(data)
+	if not (cfg and cfg.kaitun and cfg.kaitun.autoMaterialHop) then
+		self.hopStatus = "Disabled"
+		return
+	end
+	local now = os.clock()
+	if (now - self.lastMaterialHopCheck) < 45 then return end
+	self.lastMaterialHopCheck = now
+
+	if not AtlasAZ_CraftPlanner or type(AtlasAZ_CraftPlanner.missingMaterials) ~= "table" then
+		self.hopStatus = "Idle"
+		return
+	end
+
+	local needStinger = (AtlasAZ_CraftPlanner.missingMaterials.Stinger or 0) > 0
+	local topSproutMat, topSproutAmt = nil, 0
+	for mat, amt in pairs(AtlasAZ_CraftPlanner.missingMaterials) do
+		if SPROUT_HOP_MATERIALS[mat] and amt > topSproutAmt then
+			topSproutMat, topSproutAmt = mat, amt
+		end
+	end
+
+	-- Priority 1: Vicious Hop for missing Stingers
+	if needStinger and state and state.viciousHop and type(state.viciousHop.Start) == "function" then
+		if not (state.viciousHop.IsActive and state.viciousHop:IsActive()) then
+			pcall(function() state.viciousHop:Start() end)
+		end
+		self.hopStatus = "Vicious Hop (need Stinger)"
+		return
+	end
+
+	-- Priority 2: Sprout Hop for missing fruit/bean/material drops
+	if topSproutMat and state and state.sproutHop and type(state.sproutHop.Start) == "function" then
+		if not (state.sproutHop.IsActive and state.sproutHop:IsActive()) then
+			pcall(function() state.sproutHop:Start() end)
+		end
+		self.hopStatus = string.format("Sprout Hop (need %s x%d)", Viet69Blender.pretty(topSproutMat), math.ceil(topSproutAmt))
+		return
+	end
+
+	-- Stop idle material hops once materials are satisfied
+	if state and state.viciousHop and state.viciousHop.IsActive and state.viciousHop:IsActive() and not needStinger then
+		pcall(function() state.viciousHop:Stop() end)
+	end
+	if state and state.sproutHop and state.sproutHop.IsActive and state.sproutHop:IsActive() and not topSproutMat then
+		pcall(function() state.sproutHop:Stop() end)
+	end
+	self.hopStatus = "Idle (no material hop needed)"
+end
 
 function AtlasAZ:GetTargetTemplate()
 	local name = (cfg and cfg.kaitun and cfg.kaitun.target) or "Main Blue (Pre-RBC Boost)"
@@ -74850,10 +75016,42 @@ function AtlasAZ:Step()
 
 	local cells, counts, giftedCounts, totalBees, avgLevel, emptyCell = self:ParseHoneycomb(data)
 	local giftedDiscovered = self:CountGiftedDiscovered(data)
-	local targetTpl, targetName = self:GetTargetTemplate()
 	local hasSSA = self:HasStarAmulet(data, "SSA")
+	local hasDSA = self:HasStarAmulet(data, "DSA")
+
+	-- Auto-detect Team / Role if user chose "Auto Detect"
+	local chosenTeam = (cfg and cfg.kaitun and cfg.kaitun.team) or "Auto Detect"
+	local resolvedTeam = chosenTeam
+	if chosenTeam == "Auto Detect" then
+		resolvedTeam = self:DetectTeamFromHive(counts, totalBees, hasDSA)
+	end
+	self.resolvedTeam = resolvedTeam
 
 	-- Stage State Machine (Guide 1 & Guide 2)
+	local preliminaryStage = 0
+	if resolvedTeam == "Mini Guiding Alt" and totalBees >= 40 then
+		preliminaryStage = 4
+	elseif not hasSSA then
+		preliminaryStage = (totalBees < 25) and 0 or 1
+	elseif totalBees < 50 then
+		preliminaryStage = 2
+	elseif avgLevel < 18 then
+		preliminaryStage = 3
+	else
+		preliminaryStage = 4
+	end
+
+	-- Automatically switch Guide template based on Team + detected Stage
+	if cfg and cfg.kaitun and cfg.kaitun.autoSwitchGuide then
+		local autoGuide = self:ResolveGuideForStage(resolvedTeam, preliminaryStage, totalBees, avgLevel, hasSSA, hasDSA)
+		if autoGuide and GUIDE_HIVE_TEMPLATES[autoGuide] then
+			cfg.kaitun.target = autoGuide
+		end
+	end
+
+	local targetTpl, targetName = self:GetTargetTemplate()
+	self.activeGuideName = targetName
+
 	if targetTpl.stopAtDSA and totalBees >= 40 then
 		self.stage = 4
 		self.stageName = "Stage 4: Mini Guiding Alt Complete"
@@ -74882,6 +75080,7 @@ function AtlasAZ:Step()
 
 	self:EnsureHiveSlotsAndEggs(data, totalBees, emptyCell, targetTpl)
 	self:RunGearAndCraftStep(data)
+	self:RunMaterialServerHop(data)
 	self:RunEventBeesAndTranslator(data, cells, totalBees)
 	self:RunSSAPipeline(data, giftedDiscovered, targetTpl)
 	if self.stage >= 2 then
@@ -74894,6 +75093,9 @@ function AtlasAZ:Step()
 	-- Sync live status texts back into cfg.kaitun
 	cfg.kaitun.stage = self.stage
 	cfg.kaitun.statusText = self.stageName
+	cfg.kaitun.resolvedTeamText = (chosenTeam == "Auto Detect") and ("Auto -> " .. resolvedTeam) or resolvedTeam
+	cfg.kaitun.activeGuideText = targetName
+	cfg.kaitun.hopStatusText = self.hopStatus
 	cfg.kaitun.hiveDiffText = self.hiveDiff
 	cfg.kaitun.nextActionText = self.lastAction
 	cfg.kaitun.nextBuyText = self.nextBuy
@@ -77985,7 +78187,7 @@ do
 end
 
 			-- =================================================================
-			-- ATLAS ULTIMATE A-Z ZERO-TOUCH PROGRESSION UI
+			-- ATLAS ULTIMATE A-Z ZERO-TOUCH PROGRESSION UI (TEAM-BASED)
 			-- =================================================================
 			local azFolder = toys.AddFolder("Atlas A-Z (Zero-Touch)")
 			azFolder.AddSwitch("Auto Progression A-Z (Zero-Touch)", function(val)
@@ -77995,28 +78197,24 @@ end
 					AtlasAZ.initialized = false
 					AtlasAZ:BootstrapSubsystems()
 				end
-			end, "kaitun", "enabled", { Tooltip = "One-click full A-Z autonomous progression (Guide 1 & Guide 2)" })
+			end, "kaitun", "enabled", { Tooltip = "One-click full A-Z progression. Pick a team or leave Auto Detect." })
 
-			azFolder.AddDropdown("Target Build (Guide 1 & 2)", AtlasAZ.templateList, cfg.kaitun.target, function(val)
-				cfg.kaitun.target = val
-				if AtlasAZ then AtlasAZ.lastTick = 0 end
+			azFolder.AddDropdown("Select Team / Role", AtlasAZ.teamList, cfg.kaitun.team or "Auto Detect", function(val)
+				cfg.kaitun.team = val
+				cfg.kaitun.autoSwitchGuide = true
+				if AtlasAZ then
+					AtlasAZ.lastTick = 0
+					AtlasAZ.lastMaterialHopCheck = 0
+				end
 			end)
 
-			azFolder.AddSwitch("Macro With Others (Early Blue)", nil, "kaitun", "macroWithOthers")
-			azFolder.AddSwitch("Commando Chick Leech (Guide 2)", nil, "kaitun", "commandoLeechMode")
-			azFolder.AddSwitch("Auto Buy Slots/Gear/Events", nil, "kaitun", "autoSlots")
-			azFolder.AddSwitch("Auto Craft (Recursive Blender)", nil, "kaitun", "autoBlenderRecursive")
-			azFolder.AddSwitch("Auto Roll & Morph Hive", nil, "kaitun", "autoMorphHive")
-			azFolder.AddSwitch("Auto Gift & Level (Guide Order)", nil, "kaitun", "autoGifting")
-			azFolder.AddSwitch("Auto Redeem Guide 2 Codes", nil, "kaitun", "autoRedeemCodes")
-			azFolder.AddSwitch("Auto Robo Repair & Hop Modules", nil, "kaitun", "autoRoboRepair")
-			azFolder.AddSwitch("Material Burst Field Override", nil, "kaitun", "materialBurstMode")
-			azFolder.AddSwitch("Vietnamese UI (Tieng Viet)", nil, "kaitun", "vietnameseUI")
-
+			local azTeamLbl = azFolder.AddLabel("Team: Auto Detect")
 			local azStageLbl = azFolder.AddLabel("Stage: Initializing...")
+			local azGuideLbl = azFolder.AddLabel("Active Guide: Scanning...")
 			local azActionLbl = azFolder.AddLabel("Action: Waiting...")
 			local azBuyLbl = azFolder.AddLabel("Next Gear/Slot: Scanning...")
 			local azBottleLbl = azFolder.AddLabel("Craft Bottleneck: Scanning...")
+			local azHopLbl = azFolder.AddLabel("Material Hop: Idle")
 			local azHiveLbl = azFolder.AddLabel("Hive: Waiting for scan...")
 			local azSSALbl = azFolder.AddLabel("SSA: Scanning...")
 
@@ -78028,19 +78226,43 @@ end
 					AtlasAZ.lastRollCheck = 0
 					AtlasAZ.lastGiftCheck = 0
 					AtlasAZ.lastLevelCheck = 0
+					AtlasAZ.lastMaterialHopCheck = 0
 					pcall(function() AtlasAZ:Step() end)
-					ui.Notify("Atlas A-Z", AtlasAZ.stageName or "Evaluated")
+					ui.Notify("Atlas A-Z", (AtlasAZ.resolvedTeam or "?") .. " | " .. (AtlasAZ.stageName or "Evaluated"))
 				end
 			end, 140)
+
+			-- Collapsed by default so beginners only need Select Team / Role
+			local azAdvFolder = toys.AddFolder("Atlas A-Z Advanced", true)
+			azAdvFolder.AddSwitch("Auto Switch Guide by Stage", nil, "kaitun", "autoSwitchGuide")
+			azAdvFolder.AddDropdown("Manual Guide Override", AtlasAZ.templateList, cfg.kaitun.target, function(val)
+				cfg.kaitun.autoSwitchGuide = false
+				cfg.kaitun.target = val
+				if AtlasAZ then AtlasAZ.lastTick = 0 end
+			end)
+			azAdvFolder.AddSwitch("Auto Server Hop for Materials", nil, "kaitun", "autoMaterialHop")
+			azAdvFolder.AddSwitch("Macro With Others (Early Blue)", nil, "kaitun", "macroWithOthers")
+			azAdvFolder.AddSwitch("Commando Chick Leech (Guide 2)", nil, "kaitun", "commandoLeechMode")
+			azAdvFolder.AddSwitch("Auto Buy Slots/Gear/Events", nil, "kaitun", "autoSlots")
+			azAdvFolder.AddSwitch("Auto Craft (Recursive Blender)", nil, "kaitun", "autoBlenderRecursive")
+			azAdvFolder.AddSwitch("Auto Roll & Morph Hive", nil, "kaitun", "autoMorphHive")
+			azAdvFolder.AddSwitch("Auto Gift & Level (Guide Order)", nil, "kaitun", "autoGifting")
+			azAdvFolder.AddSwitch("Auto Redeem Guide 2 Codes", nil, "kaitun", "autoRedeemCodes")
+			azAdvFolder.AddSwitch("Auto Robo Repair & Hop Modules", nil, "kaitun", "autoRoboRepair")
+			azAdvFolder.AddSwitch("Material Burst Field Override", nil, "kaitun", "materialBurstMode")
+			azAdvFolder.AddSwitch("Vietnamese UI (Tieng Viet)", nil, "kaitun", "vietnameseUI")
 
 			task.spawn(function()
 				while true do
 					if state and state.stop then break end
 					pcall(function()
+						if azTeamLbl then azTeamLbl.Text = "Team: " .. tostring(cfg.kaitun.resolvedTeamText) end
 						if azStageLbl then azStageLbl.Text = "Stage: " .. tostring(cfg.kaitun.statusText) end
+						if azGuideLbl then azGuideLbl.Text = "Active Guide: " .. tostring(cfg.kaitun.activeGuideText) end
 						if azActionLbl then azActionLbl.Text = "Action: " .. tostring(cfg.kaitun.nextActionText) end
 						if azBuyLbl then azBuyLbl.Text = "Next Gear/Slot: " .. tostring(cfg.kaitun.nextBuyText) end
 						if azBottleLbl then azBottleLbl.Text = tostring(cfg.kaitun.brainBottleneckText) end
+						if azHopLbl then azHopLbl.Text = "Material Hop: " .. tostring(cfg.kaitun.hopStatusText) end
 						if azHiveLbl then azHiveLbl.Text = "Hive: " .. tostring(cfg.kaitun.hiveDiffText) end
 						if azSSALbl then azSSALbl.Text = tostring(cfg.kaitun.brainSSAText) end
 					end)
