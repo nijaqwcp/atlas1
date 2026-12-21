@@ -75234,8 +75234,8 @@ local BEST_MASKS_ORDER = {
 
 local BEST_BOOTS_ORDER = { "Basic Boots", "Hiking Boots", "Beekeeper's Boots", "Coconut Clogs", "Gummy Boots" }
 local BEST_BELTS_ORDER = { "Belt Pocket", "Belt Bag", "Mondo Belt Bag", "Honeycomb Belt", "Petal Belt", "Coconut Belt" }
-local BEST_BLUE_GUARDS_ORDER = { "Looker Guard", "Blue Guard", "Bucko Guard", "Elite Blue Guard", "Cobalt Guard" }
-local BEST_RED_GUARDS_ORDER = { "Brave Guard", "Red Guard", "Riley Guard", "Elite Red Guard", "Crimson Guard" }
+local BEST_BLUE_GUARDS_ORDER = { "Brave Guard", "Hasty Guard", "Blue Guard", "Elite Blue Guard", "Bucko Guard", "Cobalt Guard" } -- Right Shoulder
+local BEST_RED_GUARDS_ORDER = { "Bomber Guard", "Looker Guard", "Red Guard", "Elite Red Guard", "Riley Guard", "Crimson Guard" } -- Left Shoulder
 local BEST_SPRINKLERS_ORDER = { "Basic Sprinkler", "Silver Soakers", "Golden Gushers", "Diamond Drenchers", "The Supreme Saturator" }
 local BEST_GLIDERS_ORDER = { "Parachute", "Glider" }
 
