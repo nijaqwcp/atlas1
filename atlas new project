@@ -77532,12 +77532,15 @@ end
 
 
 -- =========================================================================
--- ATLAS ULTIMATE A-Z: SELECTED UPGRADES FROM BUBBLEHOP
+-- ATLAS ULTIMATE A-Z: SELECTED UPGRADES FROM BUBBLEHOP & SEARCHER
 -- 1. Large WarningDisk tracker (Size.X > 38) for AoE hazard awareness
 -- 2. Sprout timeout/give-up tracker (prevents getting stuck on deadlocked sprouts)
 -- 3. Windy Bee level-range filter (uses cfg.combat.windymin / windymax)
 -- 4. GuiService.ErrorMessageChanged listener -> Atlas Console (deduplicated)
 -- 5. Safe manual helper: BalloonRefreshViaRBC()
+-- 6. 3-layer SproutType detector + SproutPollen reader (K/M/B)
+-- 7. Fast ScanWorldEvents() (Sprouts, Vicious/Gifted, WaitingThorn, Windy, Mondo, Firefly)
+-- 8. SmartServerHop() with seen-server TTL cache (atlas/hop_seen.json, 1800s)
 -- =========================================================================
 
 AtlasAZ_BubbleHop = AtlasAZ_BubbleHop or {
@@ -77547,9 +77550,30 @@ AtlasAZ_BubbleHop = AtlasAZ_BubbleHop or {
 	activeSprout = nil,
 	activeSproutAt = 0,
 	sproutMaxSeconds = 120,
+	seenPath = "atlas/hop_seen.json",
+	seenTTL = 1800,
+	seenServers = nil,
+	lastHopAt = 0,
 }
 
 do
+	local BRICK_TO_SPROUT = {
+		["Sage green"] = "Basic",
+		["Light grey metallic"] = "Rare",
+		["Medium blue"] = "Moon",
+		["Alder"] = "Gummy",
+		["New Yeller"] = "Epic",
+		["Gold"] = "Epic",
+		["Pastel blue-green"] = "Legendary",
+		["Teal"] = "Legendary",
+		["Lime green"] = "Supreme",
+	}
+
+	local VALID_SPROUTS = {
+		Basic = true, Rare = true, Epic = true, Legendary = true,
+		Supreme = true, Gummy = true, Moon = true, Festive = true,
+	}
+
 	local function trackDisk(inst)
 		if inst and inst:IsA("BasePart") and inst.Name == "WarningDisk" and inst.Size.X > 38 then
 			if not AtlasAZ_BubbleHop.warningDisks[inst] then
@@ -77649,6 +77673,213 @@ do
 			end)
 		end
 		return true, "ok"
+	end
+
+	function AtlasAZ_BubbleHop.DetectSproutType(sproutPart)
+		if not sproutPart then return "Unknown" end
+		for _, attr in ipairs({ "Rarity", "Type", "SproutType" }) do
+			local ok, val = pcall(function() return sproutPart:GetAttribute(attr) end)
+			if ok and type(val) == "string" and VALID_SPROUTS[val] then
+				return val
+			end
+		end
+		local okBc, bc = pcall(function() return sproutPart.BrickColor and sproutPart.BrickColor.Name end)
+		if okBc and bc and BRICK_TO_SPROUT[bc] then
+			return BRICK_TO_SPROUT[bc]
+		end
+		local okCol, c = pcall(function() return sproutPart.Color end)
+		if okCol and c then
+			if c.R > 0.55 and c.G > 0.4 and c.B < 0.3 then
+				return "Epic"
+			elseif c.G > 0.5 and c.B > 0.45 and c.R < c.G * 0.8 and c.R < c.B * 0.8 then
+				return "Legendary"
+			elseif c.G > 0.8 and c.R < 0.45 and c.B < 0.45 then
+				return "Supreme"
+			end
+		end
+		return "Unknown"
+	end
+
+	function AtlasAZ_BubbleHop.ReadSproutPollen(sproutPart)
+		if not sproutPart then return nil end
+		local guiPos = sproutPart:FindFirstChild("GuiPos")
+		local gui = guiPos and guiPos:FindFirstChild("Gui")
+		local frame = gui and gui:FindFirstChild("Frame")
+		local lbl = frame and frame:FindFirstChildWhichIsA("TextLabel")
+		if not lbl or type(lbl.Text) ~= "string" then return nil end
+		local cleaned = string.gsub(lbl.Text, ",", "")
+		local numStr, suffix = string.match(cleaned, "(%d+%.?%d*)%s*([KkMmBb]?)")
+		local num = tonumber(numStr)
+		if not num then return nil end
+		local mult = 1
+		local low = string.lower(suffix or "")
+		if low == "k" then mult = 1000
+		elseif low == "m" then mult = 1000000
+		elseif low == "b" then mult = 1000000000 end
+		return math.floor(num * mult + 0.5)
+	end
+
+	function AtlasAZ_BubbleHop.ScanWorldEvents()
+		local res = { sprouts = {}, vicious = {}, windy = {}, mondo = {}, fireflies = false }
+		local sprouts = workspace:FindFirstChild("Sprouts")
+		if sprouts then
+			for _, obj in ipairs(sprouts:GetChildren()) do
+				if obj.Name == "Sprout" and obj:IsA("BasePart") then
+					table.insert(res.sprouts, {
+						obj = obj,
+						pos = obj.Position,
+						rarity = AtlasAZ_BubbleHop.DetectSproutType(obj),
+						pollen = AtlasAZ_BubbleHop.ReadSproutPollen(obj),
+					})
+				end
+			end
+		end
+		local monsters = workspace:FindFirstChild("Monsters")
+		if monsters then
+			for _, m in ipairs(monsters:GetChildren()) do
+				local hum = m:FindFirstChildOfClass("Humanoid")
+				if not hum or hum.Health > 0 then
+					local lvObj = m:FindFirstChild("Level")
+					local lv = tonumber(lvObj and lvObj.Value) or tonumber(string.match(m.Name, "%d+")) or 0
+					if string.find(m.Name, "Vicious Bee", 1, true) and hum then
+						table.insert(res.vicious, {
+							obj = m,
+							lvl = lv,
+							gifted = string.find(m.Name, "Gifted", 1, true) ~= nil,
+							thorn = false,
+						})
+					elseif string.find(m.Name, "Windy Bee", 1, true) then
+						table.insert(res.windy, { obj = m, lvl = lv })
+					elseif string.find(m.Name, "Mondo Chick", 1, true) and hum then
+						table.insert(res.mondo, { obj = m, lvl = lv })
+					end
+				end
+			end
+		end
+		local particles = workspace:FindFirstChild("Particles")
+		local wts = particles and particles:FindFirstChild("WTs")
+		if wts then
+			for _, t in ipairs(wts:GetChildren()) do
+				if t.Name == "WaitingThorn" and t:IsA("BasePart") then
+					table.insert(res.vicious, { obj = t, lvl = 0, gifted = false, thorn = true })
+				end
+			end
+		end
+		local npcBees = workspace:FindFirstChild("NPCBees")
+		if npcBees then
+			local clock = game:GetService("Lighting").ClockTime
+			if clock <= 5 or clock >= 19 then
+				if npcBees:FindFirstChild("Firefly") then
+					res.fireflies = true
+				end
+			end
+			for _, b in ipairs(npcBees:GetChildren()) do
+				if string.find(b.Name, "Windy", 1, true) then
+					local lvObj = b:FindFirstChild("Level")
+					local lv = tonumber(lvObj and lvObj.Value) or tonumber(string.match(b.Name, "%d+")) or 0
+					table.insert(res.windy, { obj = b, lvl = lv })
+				end
+			end
+		end
+		return res
+	end
+
+	local function loadSeen()
+		if type(AtlasAZ_BubbleHop.seenServers) == "table" then
+			return AtlasAZ_BubbleHop.seenServers
+		end
+		local tbl = {}
+		pcall(function()
+			if isfile and readfile and isfile(AtlasAZ_BubbleHop.seenPath) then
+				local decoded = HttpService:JSONDecode(readfile(AtlasAZ_BubbleHop.seenPath))
+				if type(decoded) == "table" then
+					tbl = decoded
+				end
+			end
+		end)
+		local now = os.time()
+		for jobId, ts in pairs(tbl) do
+			if type(ts) ~= "number" or (now - ts) > AtlasAZ_BubbleHop.seenTTL then
+				tbl[jobId] = nil
+			end
+		end
+		AtlasAZ_BubbleHop.seenServers = tbl
+		return tbl
+	end
+
+	local function saveSeen()
+		pcall(function()
+			if not writefile then return end
+			if isfolder and makefolder and not isfolder("atlas") then makefolder("atlas") end
+			writefile(AtlasAZ_BubbleHop.seenPath, HttpService:JSONEncode(AtlasAZ_BubbleHop.seenServers or {}))
+		end)
+	end
+
+	function AtlasAZ_BubbleHop.SmartServerHop(minCooldownSec)
+		local cd = tonumber(minCooldownSec) or 15
+		if (os.clock() - AtlasAZ_BubbleHop.lastHopAt) < cd then
+			return false, "cooldown"
+		end
+		AtlasAZ_BubbleHop.lastHopAt = os.clock()
+
+		local seen = loadSeen()
+		local now = os.time()
+		if game.JobId and game.JobId ~= "" then
+			seen[game.JobId] = now
+		end
+
+		local reqFn = request or http_request or (syn and syn.request)
+		local ts = game:GetService("TeleportService")
+		local picked = nil
+
+		if reqFn then
+			local url = string.format(
+				"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100",
+				game.PlaceId
+			)
+			local ok, resp = pcall(reqFn, { Url = url, Method = "GET" })
+			if ok and type(resp) == "table" and resp.StatusCode == 200 and type(resp.Body) == "string" then
+				local okDec, decoded = pcall(function() return HttpService:JSONDecode(resp.Body) end)
+				if okDec and type(decoded) == "table" and type(decoded.data) == "table" then
+					local fresh = {}
+					local oldestJob, oldestTs = nil, math.huge
+					for _, srv in ipairs(decoded.data) do
+						local id = srv.id
+						local playing = tonumber(srv.playing) or 0
+						local maxP = tonumber(srv.maxPlayers) or 0
+						if type(id) == "string" and id ~= game.JobId and playing < maxP then
+							local lastSeen = tonumber(seen[id]) or 0
+							if (now - lastSeen) >= AtlasAZ_BubbleHop.seenTTL then
+								table.insert(fresh, id)
+							elseif lastSeen < oldestTs then
+								oldestTs = lastSeen
+								oldestJob = id
+							end
+						end
+					end
+					if #fresh > 0 then
+						picked = fresh[math.random(1, #fresh)]
+					else
+						picked = oldestJob
+					end
+				end
+			end
+		end
+
+		if picked then
+			seen[picked] = now
+			saveSeen()
+			local okTp = pcall(function()
+				ts:TeleportToPlaceInstance(game.PlaceId, picked, localPlayer)
+			end)
+			return okTp, okTp and picked or "teleport_failed"
+		end
+
+		saveSeen()
+		local okFallback = pcall(function()
+			ts:Teleport(game.PlaceId, localPlayer)
+		end)
+		return okFallback, okFallback and "fallback" or "teleport_failed"
 	end
 
 	-- Attach listeners once
