@@ -283,6 +283,7 @@ local cfg = {
 		commandoLeechMode = false,
 		autoBrickBuffs = false,
 		brickBuffTarget = "All 4 (Pizza)",
+		viciousPlatform = true,
 		altWealthClock5 = true,
 		altGlueDispenser20 = true,
 		altViciousCrab = true,
@@ -77981,6 +77982,85 @@ do
 			end)
 		end)
 	end
+
+	-- Vicious Bee Overhead Platform (60x60, +12 studs above Vicious Bee)
+	local vicPart = nil
+	local function removeVicPart()
+		if vicPart then
+			pcall(function() vicPart:Destroy() end)
+			vicPart = nil
+		end
+	end
+
+	local function findActiveVicious()
+		local monsters = workspace:FindFirstChild("Monsters")
+		if not monsters then return nil end
+		for _, m in ipairs(monsters:GetChildren()) do
+			if string.find(m.Name, "Vicious Bee", 1, true) then
+				local hum = m:FindFirstChildOfClass("Humanoid")
+				if not hum or hum.Health > 0 then
+					return m
+				end
+			end
+		end
+		return nil
+	end
+
+	function AtlasAZ_BubbleHop.UpdateViciousPlatform()
+		local enabled = cfg and cfg.kaitun and cfg.kaitun.viciousPlatform
+		if not enabled or (AtlasAZ_BrickBuffs and AtlasAZ_BrickBuffs:IsRunning()) then
+			removeVicPart()
+			return
+		end
+		local vic = findActiveVicious()
+		if not vic then
+			removeVicPart()
+			return
+		end
+		local vicPos = nil
+		pcall(function() vicPos = vic:GetPivot().Position end)
+		if not vicPos then
+			removeVicPart()
+			return
+		end
+		local lp = game:GetService("Players").LocalPlayer
+		local char = lp and lp.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not root then return end
+		-- Only deploy platform when player is reasonably close to Vicious Bee (fighting it)
+		if (root.Position - vicPos).Magnitude > 140 then
+			removeVicPart()
+			return
+		end
+		if not vicPart or not vicPart.Parent then
+			vicPart = Instance.new("Part")
+			vicPart.Name = "AtlasAZ_ViciousPlatform"
+			vicPart.Size = Vector3.new(60, 1, 60)
+			vicPart.Anchored = true
+			vicPart.CanCollide = true
+			vicPart.Transparency = 0.85
+			vicPart.Material = Enum.Material.SmoothPlastic
+			vicPart.Color = Color3.fromRGB(80, 170, 255)
+			vicPart.Parent = workspace
+		end
+		local targetY = vicPos.Y + 12
+		vicPart.CFrame = CFrame.new(vicPos.X, targetY, vicPos.Z)
+		-- Keep character safely on/above the platform while dodging ground spikes
+		local horiz = Vector2.new(root.Position.X - vicPos.X, root.Position.Z - vicPos.Z).Magnitude
+		if horiz <= 32 and root.Position.Y < (targetY + 1.5) then
+			root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+			root.CFrame = CFrame.new(root.Position.X, targetY + 3.5, root.Position.Z)
+		elseif horiz > 32 and horiz <= 140 then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = CFrame.new(vicPos.X, targetY + 3.5, vicPos.Z)
+		end
+	end
+
+	if not _G.AtlasAZ_VicPlatformConn then
+		_G.AtlasAZ_VicPlatformConn = RunService.Heartbeat:Connect(function()
+			pcall(AtlasAZ_BubbleHop.UpdateViciousPlatform)
+		end)
+	end
 end
 
 
@@ -81097,6 +81177,12 @@ end
 					end
 				end
 			end, "combat", "vicioushop")
+			azFolder.AddSwitch("Vicious Overhead Platform (60x60)", function(val)
+				cfg.kaitun.viciousPlatform = val
+				if AtlasAZ_BubbleHop and AtlasAZ_BubbleHop.UpdateViciousPlatform then
+					pcall(function() AtlasAZ_BubbleHop.UpdateViciousPlatform() end)
+				end
+			end, "kaitun", "viciousPlatform")
 			azFolder.AddSwitch("Macro With Others (Early Blue)", nil, "kaitun", "macroWithOthers")
 			azFolder.AddSwitch("Commando Chick Leech (Guide 2)", nil, "kaitun", "commandoLeechMode")
 			controls["Auto Brick Buffs"] = azFolder.AddSwitch("Auto Brick Buffs (Classic Minigame)", function(val)
