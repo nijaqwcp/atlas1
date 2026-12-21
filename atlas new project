@@ -60373,15 +60373,22 @@ end
 						end
 					else
 						secureCall(gameApi.Hives, localPlayer, state.hive.Platform.Value)
+						pcall(function()
+							local ev = ReplicatedStorage:FindFirstChild("Events")
+							local cmd = ev and ev:FindFirstChild("PlayerHiveCommand")
+							if cmd then cmd:FireServer("ToggleHoneyMaking") end
+						end)
 						local now = os.clock()
+						local lastAct = nil
 
-						while not (input:pressActivateButton() == "Stop Making Honey" or not (os.clock() - now < 2)) do
+						while os.clock() - now < 2 do
+							lastAct = input:pressActivateButton()
+							if lastAct == "Stop Making Honey" then break end
 							RunService.Heartbeat:Wait()
 						end
 
-						if input:pressActivateButton() ~= "Stop Making Honey" then
-							logger.warn("Failed to press convert button")
-							logger.warn("Debug:", input:pressActivateButton())
+						if lastAct ~= "Stop Making Honey" then
+							logger.warn("Failed to press convert button (btn=" .. tostring(lastAct) .. ")")
 						end
 					end
 				end)
@@ -75233,6 +75240,25 @@ local SHOP_POS_BY_ITEM = {
 	["Coconut Canister"] = Vector3.new(-265, 72, 480),
 	["Blue Port-O-Hive"] = Vector3.new(270, 4, 100),
 	["Red Port-O-Hive"] = Vector3.new(-350, 20, 210),
+	-- Boots / Belts / Early Accessories (Noob, Pro, Mountain Top, Coconut, Gummy)
+	["Hiking Boots"] = Vector3.new(-170, 5, 290),
+	["Basic Boots"] = Vector3.new(-170, 5, 290),
+	["Beekeeper's Boots"] = Vector3.new(-18, 176, -135),
+	["Coconut Clogs"] = Vector3.new(-265, 72, 480),
+	["Gummy Boots"] = Vector3.new(272, 25260, -768),
+	["Belt Pocket"] = Vector3.new(-170, 5, 290),
+	["Belt Bag"] = Vector3.new(-170, 5, 290),
+	["Mondo Belt Bag"] = Vector3.new(-18, 176, -135),
+	["Helmet"] = Vector3.new(-170, 5, 290),
+	["Propeller Hat"] = Vector3.new(-170, 5, 290),
+	["Looker Guard"] = Vector3.new(-170, 5, 290),
+	["Brave Guard"] = Vector3.new(-170, 5, 290),
+	["Blue Guard"] = Vector3.new(270, 4, 100),
+	["Bucko Guard"] = Vector3.new(270, 4, 100),
+	["Elite Blue Guard"] = Vector3.new(270, 4, 100),
+	["Red Guard"] = Vector3.new(-350, 20, 210),
+	["Riley Guard"] = Vector3.new(-350, 20, 210),
+	["Elite Red Guard"] = Vector3.new(-350, 20, 210),
 }
 
 function AtlasAZ:EquipItemPersistent(itemName, category, isMask)
