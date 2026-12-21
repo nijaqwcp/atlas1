@@ -9556,7 +9556,7 @@ local function walkTo(target, timeout, range)
 	end))
 
 	if timeout == true then
-		timeout = 2 + distanceTo(target, true) / getHumanoid().WalkSpeed
+		timeout = 2 + distanceTo(target, true) / math.max(16, getHumanoid().WalkSpeed or 16)
 	end
 
 	while not finished do
@@ -9891,8 +9891,20 @@ do
 			if cfg.vars.movement ~= "Tween" then
 				travelTo(target, label)
 			else
-				target += Vector3.new(0, 7, 0)
-				tweenTo(target, gentleTween)
+				local rp = getRootPart()
+				local dist = rp and (target - rp.Position).Magnitude or 999
+				local dy = rp and math.abs(target.Y - rp.Position.Y) or 999
+				local walked = false
+				if rp and dist <= 55 and dy <= 6 and not state.stopfasttween and rp.Position.X > -40000 and target.X > -40000 then
+					local okW = pcall(walkTo, target, 2.5, 6)
+					if okW and distanceTo(target) <= 10 then
+						walked = true
+					end
+				end
+				if not walked then
+					target += Vector3.new(0, 7, 0)
+					tweenTo(target, gentleTween)
+				end
 			end
 
 			if distanceTo(target) > 10 then
