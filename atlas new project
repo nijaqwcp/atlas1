@@ -1553,7 +1553,13 @@ AtlasAZ_CraftPlanner = {
 
 function AtlasAZ_CraftPlanner:GetStock(playerData, itemName)
 	local eggs = playerData and playerData.Eggs or {}
-	return tonumber(eggs[itemName]) or 0
+	local stock = tonumber(eggs[itemName]) or 0
+	-- Include items currently crafting in Blender so we never over-craft sub-ingredients
+	local bs = playerData and playerData.BlenderState
+	if type(bs) == "table" and bs.Recipe == itemName then
+		stock = stock + (tonumber(bs.Count) or 0)
+	end
+	return stock
 end
 
 function AtlasAZ_CraftPlanner:GetRecipe(recipeName)
@@ -1648,17 +1654,32 @@ function AtlasAZ_CraftPlanner:PlanForCost(costTable, playerData)
 	self.craftQueue = queueOut
 	self.lastPlanTime = os.clock()
 
-	local topItem, topAmt = nil, 0
+	local list = {}
 	for k, v in pairs(missingOut) do
-		if v > topAmt then
-			topItem, topAmt = k, v
+		if v > 0 then
+			table.insert(list, { item = k, amt = math.ceil(v) })
 		end
 	end
-	if topItem then
-		self.lastBottleneck = string.format("%s x%d", Viet69Blender.pretty(topItem), math.ceil(topAmt))
+	table.sort(list, function(a, b)
+		if a.amt ~= b.amt then return a.amt > b.amt end
+		return a.item < b.item
+	end)
+	if #list > 0 then
+		local parts = {}
+		local limit = math.min(#list, 4)
+		for i = 1, limit do
+			table.insert(parts, string.format("%s x%d", Viet69Blender.pretty(list[i].item), list[i].amt))
+		end
+		if #list > limit then
+			table.insert(parts, string.format("+%d more", #list - limit))
+		end
+		self.lastMissingSummary = "Need: " .. table.concat(parts, ", ")
+		self.lastBottleneck = self.lastMissingSummary
 	elseif queueOut[1] then
-		self.lastBottleneck = string.format("Craft %s x%d", Viet69Blender.pretty(queueOut[1].item), queueOut[1].amount)
+		self.lastMissingSummary = string.format("Craft %s x%d", Viet69Blender.pretty(queueOut[1].item), queueOut[1].amount)
+		self.lastBottleneck = self.lastMissingSummary
 	else
+		self.lastMissingSummary = "Ready to buy!"
 		self.lastBottleneck = "Ready to buy!"
 	end
 	return missingOut, queueOut
