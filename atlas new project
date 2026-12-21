@@ -9681,7 +9681,7 @@ do
 				raycastParams.FilterType = Enum.RaycastFilterType.Include
 				local toTarget = position2 - rootPart.Position
 
-				if workspace:Raycast(rootPart.Position, toTarget.unit * toTarget.magnitude, raycastParams) then
+				if toTarget.magnitude > 0.01 and workspace:Raycast(rootPart.Position, toTarget, raycastParams) then
 					tweenTo(workspace.FlowerZones[state.bees >= 25 and "Mountain Top Field" or "Spider Field"].Position + Vector3.new(0, state.bees >= 25 and -20 or 60, 0), nil, true)
 				end
 			end
@@ -9725,13 +9725,44 @@ do
 			end
 		end)
 
+		local hops = {}
+		local startPos = rootPart.Position
+		local flatDist = Vector3.new(position2.X - startPos.X, 0, position2.Z - startPos.Z).Magnitude
+		local outdoorLong = (not skipCaveCheck) and flatDist > 120 and startPos.Y > 2 and position2.Y > 12 and startPos.Y < 1000 and position2.Y < 1000 and startPos.X > -40000 and position2.X > -40000
+		if outdoorLong then
+			local cruiseY = math.max(startPos.Y, position2.Y) + 14
+			local liftPos = Vector3.new(startPos.X, cruiseY, startPos.Z)
+			local dropPos = Vector3.new(position2.X, cruiseY, position2.Z)
+			if (liftPos - startPos).Magnitude > 6 then
+				table.insert(hops, liftPos)
+			end
+			local legs = math.max(1, math.ceil((dropPos - liftPos).Magnitude / 120))
+			for hi = 1, legs do
+				table.insert(hops, liftPos:Lerp(dropPos, hi / legs))
+			end
+		end
+		table.insert(hops, position2)
+		local hopIdx = 1
+		AlignPosition.Position = hops[1]
+
 		local tweennoclip = state.tweennoclip
 		local now = os.clock()
 
-		while not (tweennoclip ~= state.tweennoclip or not (os.clock() - now < travelTime + 2) or not (os.clock() - now < 30) or not (not not (getHumanoid().Health > 0) and not not (distanceTo(position2) > 4))) do
-			local rem = distanceTo(position2)
-			if AlignPosition.Parent and maxVelocity >= 900 and rem < 40 then
+		while not (tweennoclip ~= state.tweennoclip or not (os.clock() - now < travelTime + 4) or not (os.clock() - now < 30) or not (getHumanoid().Health > 0)) do
+			local curTarget = hops[hopIdx]
+			local rem = (curTarget - rootPart.Position).Magnitude
+			if hopIdx < #hops and rem <= 10 then
+				hopIdx = hopIdx + 1
+				curTarget = hops[hopIdx]
+				AlignPosition.Position = curTarget
+				rem = (curTarget - rootPart.Position).Magnitude
+			elseif hopIdx == #hops and rem <= 4 then
+				break
+			end
+			if AlignPosition.Parent and hopIdx == #hops and maxVelocity >= 900 and rem < 40 then
 				AlignPosition.MaxVelocity = math.clamp(rem * 8, 60, maxVelocity)
+			elseif AlignPosition.Parent and hopIdx < #hops then
+				AlignPosition.MaxVelocity = maxVelocity
 			end
 			RunService.Heartbeat:Wait()
 		end
