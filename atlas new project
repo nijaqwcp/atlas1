@@ -75328,6 +75328,7 @@ end
 
 function AtlasAZ:EquipBestGear(data, targetTpl, force)
 	if not (cfg and cfg.kaitun and cfg.kaitun.autoEquipBest) then return end
+	if state and state.stopfasttween then return end
 	if self.equippingGear then return end
 	local now = os.clock()
 	if not force and (now - (self.lastEquipCheck or 0)) < 30 then return end
@@ -75358,9 +75359,31 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 		return best
 	end
 
+	local wornSet = {}
+	if type(data) == "table" then
+		if type(data.EquippedCollector) == "string" then wornSet[data.EquippedCollector] = true end
+		if type(data.EquippedBackpack) == "string" then wornSet[data.EquippedBackpack] = true end
+		if type(data.EquippedSprinkler) == "string" then wornSet[data.EquippedSprinkler] = true end
+		if type(data.EquippedParachute) == "string" then wornSet[data.EquippedParachute] = true end
+		if type(data.EquippedAccessories) == "table" then
+			for _, v in pairs(data.EquippedAccessories) do
+				if type(v) == "string" then wornSet[v] = true end
+			end
+		end
+	end
+
 	local char = localPlayer and localPlayer.Character
 	local function isWorn(name)
-		return char ~= nil and char:FindFirstChild(name) ~= nil
+		if not name then return true end
+		return wornSet[name] == true or (char ~= nil and char:FindFirstChild(name) ~= nil)
+	end
+
+	local function safeEquip(itemName, category)
+		if AtlasAZ_PrivateUpgrades and AtlasAZ_PrivateUpgrades.CallRemote then
+			AtlasAZ_PrivateUpgrades.CallRemote("ItemPackageEvent", "Equip", { Type = itemName, Category = category })
+		else
+			pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = itemName, Category = category }) end)
+		end
 	end
 
 	-- 1. Best Collector (Tool) - verify via server CacheUpdate (do NOT overwrite CacheSet blindly!)
@@ -75392,7 +75415,7 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 		return
 	end
 
-	-- 2. Best Accessories (Mask first via shop walk, then Boots/Belt/Guards)
+	-- 2. Best Accessories (Mask first, then Boots/Belt/Right+Left Guards)
 	local acc = buildOwnedSet("Accessories")
 	local bestMask = pickBest(BEST_MASKS_ORDER[color] or BEST_MASKS_ORDER.Blue, acc)
 	if bestMask and not isWorn(bestMask) then
@@ -75407,7 +75430,7 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 
 	local function equipAcc(name)
 		if name and not isWorn(name) then
-			pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = name, Category = "Accessory" }) end)
+			safeEquip(name, "Accessory")
 		end
 	end
 	equipAcc(pickBest(BEST_BOOTS_ORDER, acc))
@@ -75438,13 +75461,13 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 	local bestSp = pickBest(BEST_SPRINKLERS_ORDER, sprinklers)
 	local okEqS, eqSp = pcall(function() return gameApi:Cache("EquippedSprinkler") end)
 	if bestSp and (not okEqS or eqSp ~= bestSp) then
-		pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = bestSp, Category = "Sprinkler" }) end)
+		safeEquip(bestSp, "Sprinkler")
 	end
 
 	local gliders = buildOwnedSet("Parachutes")
 	local bestGl = pickBest(BEST_GLIDERS_ORDER, gliders)
 	if bestGl and not isWorn(bestGl) then
-		pcall(function() gameApi:Event("ItemPackageEvent", "Equip", { Type = bestGl, Category = "Parachute" }) end)
+		safeEquip(bestGl, "Parachute")
 	end
 end
 
