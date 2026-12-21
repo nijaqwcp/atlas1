@@ -77531,6 +77531,151 @@ do
 end
 
 
+-- =========================================================================
+-- ATLAS ULTIMATE A-Z: SELECTED UPGRADES FROM BUBBLEHOP
+-- 1. Large WarningDisk tracker (Size.X > 38) for AoE hazard awareness
+-- 2. Sprout timeout/give-up tracker (prevents getting stuck on deadlocked sprouts)
+-- 3. Windy Bee level-range filter (uses cfg.combat.windymin / windymax)
+-- 4. GuiService.ErrorMessageChanged listener -> Atlas Console (deduplicated)
+-- 5. Safe manual helper: BalloonRefreshViaRBC()
+-- =========================================================================
+
+AtlasAZ_BubbleHop = AtlasAZ_BubbleHop or {
+	warningDisks = setmetatable({}, { __mode = "k" }),
+	warningCount = 0,
+	gaveUpSprouts = setmetatable({}, { __mode = "k" }),
+	activeSprout = nil,
+	activeSproutAt = 0,
+	sproutMaxSeconds = 120,
+}
+
+do
+	local function trackDisk(inst)
+		if inst and inst:IsA("BasePart") and inst.Name == "WarningDisk" and inst.Size.X > 38 then
+			if not AtlasAZ_BubbleHop.warningDisks[inst] then
+				AtlasAZ_BubbleHop.warningDisks[inst] = true
+				AtlasAZ_BubbleHop.warningCount = AtlasAZ_BubbleHop.warningCount + 1
+			end
+		end
+	end
+
+	local function untrackDisk(inst)
+		if inst and AtlasAZ_BubbleHop.warningDisks[inst] then
+			AtlasAZ_BubbleHop.warningDisks[inst] = nil
+			AtlasAZ_BubbleHop.warningCount = math.max(0, AtlasAZ_BubbleHop.warningCount - 1)
+		end
+	end
+
+	function AtlasAZ_BubbleHop.IsNearLargeWarning(pos, extraMargin)
+		if not pos then return false end
+		local margin = tonumber(extraMargin) or 4
+		for disk in pairs(AtlasAZ_BubbleHop.warningDisks) do
+			if disk and disk.Parent then
+				local rad = (disk.Size.X * 0.5) + margin
+				local dx = pos.X - disk.Position.X
+				local dz = pos.Z - disk.Position.Z
+				if (dx * dx + dz * dz) <= (rad * rad) then
+					return true, disk
+				end
+			else
+				untrackDisk(disk)
+			end
+		end
+		return false, nil
+	end
+
+	function AtlasAZ_BubbleHop.MarkSproutActive(sproutObj)
+		if not sproutObj then
+			AtlasAZ_BubbleHop.activeSprout = nil
+			AtlasAZ_BubbleHop.activeSproutAt = 0
+			return
+		end
+		if AtlasAZ_BubbleHop.activeSprout ~= sproutObj then
+			AtlasAZ_BubbleHop.activeSprout = sproutObj
+			AtlasAZ_BubbleHop.activeSproutAt = os.clock()
+		end
+	end
+
+	function AtlasAZ_BubbleHop.ShouldGiveUpSprout(sproutObj)
+		if not sproutObj then return false end
+		if AtlasAZ_BubbleHop.gaveUpSprouts[sproutObj] then return true end
+		if AtlasAZ_BubbleHop.activeSprout == sproutObj and AtlasAZ_BubbleHop.activeSproutAt > 0 then
+			if (os.clock() - AtlasAZ_BubbleHop.activeSproutAt) >= AtlasAZ_BubbleHop.sproutMaxSeconds then
+				AtlasAZ_BubbleHop.gaveUpSprouts[sproutObj] = true
+				AtlasAZ_BubbleHop.activeSprout = nil
+				AtlasAZ_BubbleHop.activeSproutAt = 0
+				if logger and type(logger.log) == "function" then
+					logger.log("Sprout timed out (>" .. tostring(AtlasAZ_BubbleHop.sproutMaxSeconds) .. "s); skipping")
+				end
+				return true
+			end
+		end
+		return false
+	end
+
+	function AtlasAZ_BubbleHop.IsWindyLevelAllowed(level)
+		local lv = tonumber(level)
+		if not lv then return true end
+		local minLv = tonumber(cfg and cfg.combat and cfg.combat.windymin) or 1
+		local maxLv = tonumber(cfg and cfg.combat and cfg.combat.windymax) or 25
+		return lv >= minLv and lv <= maxLv
+	end
+
+	function AtlasAZ_BubbleHop.BalloonRefreshViaRBC()
+		local ev = ReplicatedStorage:FindFirstChild("Events")
+		local startEv = ev and ev:FindFirstChild("StartRoboBearChallenge")
+		local endEv = ev and ev:FindFirstChild("RoboBearRoundEnd")
+		if not startEv then
+			return false, "StartRoboBearChallenge remote missing"
+		end
+		local okStart = pcall(function()
+			if startEv:IsA("RemoteEvent") then
+				startEv:FireServer()
+			elseif startEv:IsA("RemoteFunction") then
+				startEv:InvokeServer()
+			end
+		end)
+		if not okStart then
+			return false, "RBC did not start"
+		end
+		task.wait(1.5)
+		if endEv then
+			pcall(function()
+				if endEv:IsA("RemoteEvent") then
+					endEv:FireServer()
+				elseif endEv:IsA("RemoteFunction") then
+					endEv:InvokeServer()
+				end
+			end)
+		end
+		return true, "ok"
+	end
+
+	-- Attach listeners once
+	if not _G.AtlasAZ_BubbleHopAttached then
+		_G.AtlasAZ_BubbleHopAttached = true
+		pcall(function()
+			workspace.DescendantAdded:Connect(trackDisk)
+			workspace.DescendantRemoving:Connect(untrackDisk)
+			local particles = workspace:FindFirstChild("Particles")
+			if particles then
+				for _, d in ipairs(particles:GetDescendants()) do
+					trackDisk(d)
+				end
+			end
+		end)
+		pcall(function()
+			local gs = game:GetService("GuiService")
+			gs.ErrorMessageChanged:Connect(function(msg)
+				if msg and msg ~= "" and logger and type(logger.warn) == "function" then
+					logger.warn("GuiError: " .. tostring(msg))
+				end
+			end)
+		end)
+	end
+end
+
+
 	local function v134()
 		if cfg.beesmas.roboparty and not (state.roboRepair and state.roboRepair:IsActive()) then
 			doRoboParty()
