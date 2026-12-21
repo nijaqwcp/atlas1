@@ -7768,7 +7768,7 @@ end))
 		connections:Add("collectibles", workspace.Collectibles.ChildAdded:Connect(function(n)
 			local u = n.FrontDecal.Texture
 
-			if cfg.detected.fastraretween and not state.stop and not state.fasttween and not state.stopfasttween and (state.rares[string.match(u, "%d+")] or state.rares.Sticker and n:FindFirstChild("Spots")) then
+			if cfg.detected.fastraretween and not state.stop and not state.fasttween and (state.rares[string.match(u, "%d+")] or state.rares.Sticker and n:FindFirstChild("Spots")) then
 				v69(n.Position)
 			elseif u == "rbxassetid://1629547638" then
 				tracked.tokenlink[n] = true
@@ -44641,7 +44641,7 @@ do
 			end
 		end,
 		TokenSpawn = function(tokenData)
-			if not cfg.detected.fastraretween or not (not state.stop and not state.fasttween and not state.stopfasttween and not (not state.rares[string.match(tokenData.Icon, "%d+")] and (not state.rares.Sticker or not tokenData.Rainbow))) then
+			if not cfg.detected.fastraretween or not (not state.stop and not state.fasttween and not (not state.rares[string.match(tokenData.Icon, "%d+")] and (not state.rares.Sticker or not tokenData.Rainbow))) then
 				if tokenData.Icon ~= "rbxassetid://1629547638" then
 					local tokenEntry = { Name = true, Position = tokenData.Pos, Rainbow = tokenData.Rainbow, Icon = tokenData.Icon }
 					threadCount += 1
@@ -76476,6 +76476,14 @@ function AtlasAZ:Step()
 	if AtlasAZ_BrickBuffs and AtlasAZ_BrickBuffs:IsRunning() then
 		cfg.kaitun.statusText = "Paused -> Brick Buffs"
 		cfg.kaitun.nextActionText = tostring(AtlasAZ_BrickBuffs.status or "Farming Brick Buffs...")
+		return
+	end
+	-- Boss fight focus mode: pause all progression/shop/hive actions during King Beetle / Tunnel Bear / Coconut Crab,
+	-- keeping ONLY Fast Tween To Rares active.
+	if state and state.stopfasttween then
+		pcall(function() self:SyncFastTweenRares() end)
+		cfg.kaitun.statusText = "Paused -> Boss Fight"
+		cfg.kaitun.nextActionText = "Boss fight active (Fast Tween To Rares only)"
 		return
 	end
 	local now = os.clock()
