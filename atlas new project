@@ -60373,11 +60373,15 @@ end
 						end
 					else
 						secureCall(gameApi.Hives, localPlayer, state.hive.Platform.Value)
-						pcall(function()
-							local ev = ReplicatedStorage:FindFirstChild("Events")
-							local cmd = ev and ev:FindFirstChild("PlayerHiveCommand")
-							if cmd then cmd:FireServer("ToggleHoneyMaking") end
-						end)
+						if AtlasAZ_PrivateUpgrades and AtlasAZ_PrivateUpgrades.ToggleHoneyMaking then
+							AtlasAZ_PrivateUpgrades.ToggleHoneyMaking()
+						else
+							pcall(function()
+								local ev = ReplicatedStorage:FindFirstChild("Events")
+								local cmd = ev and ev:FindFirstChild("PlayerHiveCommand")
+								if cmd then cmd:FireServer("ToggleHoneyMaking") end
+							end)
+						end
 						local now = os.clock()
 						local lastAct = nil
 
@@ -75274,9 +75278,13 @@ function AtlasAZ:EquipItemPersistent(itemName, category, isMask)
 			pcall(goTo, shopPos, "Equip " .. itemName)
 			task.wait(0.25)
 		end
-		ok = pcall(function()
-			return gameApi:Event("ItemPackageEvent", "Equip", { Type = itemName, Category = category })
-		end)
+		if AtlasAZ_PrivateUpgrades and AtlasAZ_PrivateUpgrades.CallRemote then
+			ok = AtlasAZ_PrivateUpgrades.CallRemote("ItemPackageEvent", "Equip", { Type = itemName, Category = category })
+		else
+			ok = pcall(function()
+				return gameApi:Event("ItemPackageEvent", "Equip", { Type = itemName, Category = category })
+			end)
+		end
 	end
 	-- Refresh real server cache instead of faking local CacheSet!
 	task.wait(0.25)
@@ -77340,6 +77348,155 @@ function AtlasAZ_BrickBuffs:Start()
 			end
 		end
 	end)
+end
+
+
+-- =========================================================================
+-- ATLAS ULTIMATE A-Z: SELECTED UPGRADES FROM PRIVATE_BSS.LUAU
+-- 1. Remote cooldown wrapper (ItemPackageEvent 0.25s, PlanterModelCollect 0.5s)
+-- 2. Server/ErrorMessage listener -> Atlas Console (deduplicated)
+-- 3. Accurate EquippedSummary (Stats.EquippedAccessories / Collector / Sprinkler)
+-- 4. Robust ConvertAtHive helper (ToggleHoneyMaking + late pollen + stall retry)
+-- =========================================================================
+
+AtlasAZ_PrivateUpgrades = AtlasAZ_PrivateUpgrades or {}
+
+do
+	local lastRemoteAt = {}
+	local REMOTE_COOLDOWNS = {
+		ItemPackageEvent = 0.25,
+		PlanterModelCollect = 0.50,
+		PlayerHiveCommand = 0.20,
+	}
+
+	function AtlasAZ_PrivateUpgrades.CallRemote(eventName, ...)
+		local evFolder = ReplicatedStorage:FindFirstChild("Events")
+		local remote = evFolder and evFolder:FindFirstChild(eventName)
+		if not remote then
+			return false, "missing remote: " .. tostring(eventName)
+		end
+		local cd = REMOTE_COOLDOWNS[eventName] or 0
+		if cd > 0 then
+			local now = os.clock()
+			local prev = lastRemoteAt[eventName] or 0
+			local waitFor = cd - (now - prev)
+			if waitFor > 0 then
+				task.wait(waitFor)
+			end
+			lastRemoteAt[eventName] = os.clock()
+		end
+		local args = { ... }
+		if remote:IsA("RemoteFunction") then
+			return pcall(function()
+				return remote:InvokeServer(unpack(args))
+			end)
+		elseif remote:IsA("RemoteEvent") then
+			return pcall(function()
+				remote:FireServer(unpack(args))
+			end)
+		end
+		return false, "unsupported remote type"
+	end
+
+	function AtlasAZ_PrivateUpgrades.GetEquippedSummary()
+		local ok, stats = pcall(function()
+			return gameApi and gameApi.Cache and gameApi:Cache() or nil
+		end)
+		if not ok or type(stats) ~= "table" then
+			return nil
+		end
+		local acc = type(stats.EquippedAccessories) == "table" and stats.EquippedAccessories or {}
+		return {
+			Collector = tostring(stats.EquippedCollector or "None"),
+			Backpack = tostring(acc.Container or stats.EquippedBackpack or "None"),
+			Sprinkler = tostring(stats.EquippedSprinkler or "None"),
+			Hat = tostring(acc.Hat or "None"),
+			Boots = tostring(acc.Boots or "None"),
+			Belt = tostring(acc.Belt or "None"),
+			LeftGuard = tostring(acc.LeftGuard or "None"),
+			RightGuard = tostring(acc.RightGuard or "None"),
+			Parachute = tostring(stats.EquippedParachute or "None"),
+		}
+	end
+
+	function AtlasAZ_PrivateUpgrades.ToggleHoneyMaking()
+		local ok = AtlasAZ_PrivateUpgrades.CallRemote("PlayerHiveCommand", "ToggleHoneyMaking")
+		if not ok then
+			task.wait(0.4)
+			ok = AtlasAZ_PrivateUpgrades.CallRemote("PlayerHiveCommand", "ToggleHoneyMaking")
+		end
+		return ok
+	end
+
+	function AtlasAZ_PrivateUpgrades.ConvertAtHive(timeoutSec)
+		local cs = localPlayer and localPlayer:FindFirstChild("CoreStats")
+		local pollenObj = cs and cs:FindFirstChild("Pollen")
+		if not pollenObj then return false, "no pollen stat" end
+		local maxWait = tonumber(timeoutSec) or 45
+		local ok = AtlasAZ_PrivateUpgrades.ToggleHoneyMaking()
+		if not ok then return false, "toggle failed" end
+
+		local t0 = os.clock()
+		local lastPollen = pollenObj.Value
+		local lastProgress = t0
+		local zeroAt = nil
+		local lateToggles = 0
+
+		while os.clock() - t0 < maxWait do
+			local p = pollenObj.Value
+			local now = os.clock()
+			if p <= 0 then
+				zeroAt = zeroAt or now
+				if now - zeroAt >= 3.0 then
+					return true, "converted"
+				end
+				lastPollen = 0
+			else
+				if zeroAt ~= nil then
+					zeroAt = nil
+					lastPollen = p
+					lastProgress = now
+					if lateToggles < 4 then
+						lateToggles = lateToggles + 1
+						AtlasAZ_PrivateUpgrades.ToggleHoneyMaking()
+					end
+				elseif p < lastPollen - 1 then
+					lastPollen = p
+					lastProgress = now
+				elseif now - lastProgress > 12 then
+					lastProgress = now
+					AtlasAZ_PrivateUpgrades.ToggleHoneyMaking()
+				end
+			end
+			task.wait(0.35)
+		end
+		return false, "timeout"
+	end
+
+	-- Attach ErrorMessage / ServerMessage listeners once
+	if not _G.AtlasAZ_NetListenersAttached then
+		_G.AtlasAZ_NetListenersAttached = true
+		pcall(function()
+			local ev = ReplicatedStorage:FindFirstChild("Events")
+			if not ev then return end
+			local errEv = ev:FindFirstChild("ErrorMessage")
+			if errEv and errEv:IsA("RemoteEvent") then
+				errEv.OnClientEvent:Connect(function(msg)
+					if msg ~= nil and logger and type(logger.warn) == "function" then
+						logger.warn("Game: " .. tostring(msg))
+					end
+				end)
+			end
+			local srvEv = ev:FindFirstChild("ServerMessage")
+			if srvEv and srvEv:IsA("RemoteEvent") then
+				srvEv.OnClientEvent:Connect(function(msg)
+					if msg ~= nil and logger and type(logger.log) == "function" then
+						logger.log("Server: " .. tostring(msg))
+					end
+				end)
+			end
+		end)
+	end
 end
 
 
