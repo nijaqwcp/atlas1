@@ -56548,29 +56548,44 @@ end
 				walkTo(position, true, 8)
 				aggroPositions[k] = HumanoidRootPart.Position
 
-				while not (not k.Parent or not (os.clock() - now2 < 30)) do
-					if not RunService.Heartbeat:Wait() then
-						break
-					end
-
-					if getFieldAt(getRootPart().Position) ~= field then
-						return
-					end
-
-					if field.Name == "Pine Tree Forest" then
-						if not pineSide or pineSide == "left" then
-							walkTo(position - Vector3.new(0, 0, 15), true, 8)
-							pineSide = "right"
-						else
-							walkTo(position + Vector3.new(0, 0, 15), true, 8)
-							pineSide = "left"
+				local fPos = field.Position
+				local halfX = math.max(10, (field.Size.X * 0.42))
+				local halfZ = math.max(10, (field.Size.Z * 0.42))
+				while k.Parent and (os.clock() - now2 < 25) do
+					if not RunService.Heartbeat:Wait() then break end
+					local hum = getHumanoid()
+					local rp = getRootPart()
+					if not hum or hum.Health <= 0 or not rp then return end
+					if getFieldAt(rp.Position) ~= field then return end
+					local curT = k:FindFirstChild("Target")
+					if not curT or not curT.Value or curT.Value.Name ~= localPlayer.Name then break end
+					local mobPos = HumanoidRootPart.Parent and HumanoidRootPart.Position or aggroPositions[k]
+					if mobPos then
+						local diff = Vector3.new(rp.Position.X - mobPos.X, 0, rp.Position.Z - mobPos.Z)
+						local dist = diff.Magnitude
+						if dist < 28 then
+							local dir = (dist > 0.1) and diff.Unit or Vector3.new(1, 0, 0)
+							local evadePos = Vector3.new(
+								math.clamp(mobPos.X + dir.X * 28, fPos.X - halfX, fPos.X + halfX),
+								fPos.Y,
+								math.clamp(mobPos.Z + dir.Z * 28, fPos.Z - halfZ, fPos.Z + halfZ)
+							)
+							if (evadePos - rp.Position).Magnitude < 6 then
+								-- Cornered near edge: strafe perpendicularly inside the field
+								local sign = (pineSide == "left") and -1 or 1
+								pineSide = (sign == 1) and "left" or "right"
+								evadePos = Vector3.new(
+									math.clamp(rp.Position.X - dir.Z * 20 * sign, fPos.X - halfX, fPos.X + halfX),
+									fPos.Y,
+									math.clamp(rp.Position.Z + dir.X * 20 * sign, fPos.Z - halfZ, fPos.Z + halfZ)
+								)
+							end
+							pcall(walkTo, evadePos, 1.2, 6)
 						end
+						aggroPositions[k] = mobPos
 					end
-
-					task.wait(0.5)
 					disableJumpRequests()
-					task.wait(1)
-					aggroPositions[k] = HumanoidRootPart.Position
+					task.wait(0.35)
 				end
 			end
 
