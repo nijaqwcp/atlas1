@@ -1012,11 +1012,13 @@ local state = {
 }
 
 local function getRootPart()
-	return localPlayer.Character:WaitForChild("HumanoidRootPart")
+	local char = localPlayer.Character or localPlayer.CharacterAdded:Wait()
+	return char:WaitForChild("HumanoidRootPart")
 end
 
 local function getHumanoid()
-	return localPlayer.Character:WaitForChild("Humanoid")
+	local char = localPlayer.Character or localPlayer.CharacterAdded:Wait()
+	return char:WaitForChild("Humanoid")
 end
 
 local threadCount = 0
