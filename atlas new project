@@ -9557,7 +9557,7 @@ local function walkTo(target, timeout, range)
 	end))
 
 	if timeout == true then
-		timeout = 2 + distanceTo(target, true) / math.max(16, getHumanoid().WalkSpeed or 16)
+		timeout = 2 + distanceTo(target, true) / getHumanoid().WalkSpeed
 	end
 
 	while not finished do
@@ -9726,44 +9726,13 @@ do
 			end
 		end)
 
-		local hops = {}
-		local startPos = rootPart.Position
-		local flatDist = Vector3.new(position2.X - startPos.X, 0, position2.Z - startPos.Z).Magnitude
-		local outdoorLong = (not skipCaveCheck) and flatDist > 120 and startPos.Y > 2 and position2.Y > 12 and startPos.Y < 1000 and position2.Y < 1000 and startPos.X > -40000 and position2.X > -40000
-		if outdoorLong then
-			local cruiseY = math.max(startPos.Y, position2.Y) + 14
-			local liftPos = Vector3.new(startPos.X, cruiseY, startPos.Z)
-			local dropPos = Vector3.new(position2.X, cruiseY, position2.Z)
-			if (liftPos - startPos).Magnitude > 6 then
-				table.insert(hops, liftPos)
-			end
-			local legs = math.max(1, math.ceil((dropPos - liftPos).Magnitude / 120))
-			for hi = 1, legs do
-				table.insert(hops, liftPos:Lerp(dropPos, hi / legs))
-			end
-		end
-		table.insert(hops, position2)
-		local hopIdx = 1
-		AlignPosition.Position = hops[1]
-
 		local tweennoclip = state.tweennoclip
 		local now = os.clock()
 
-		while not (tweennoclip ~= state.tweennoclip or not (os.clock() - now < travelTime + 4) or not (os.clock() - now < 30) or not (getHumanoid().Health > 0)) do
-			local curTarget = hops[hopIdx]
-			local rem = (curTarget - rootPart.Position).Magnitude
-			if hopIdx < #hops and rem <= 10 then
-				hopIdx = hopIdx + 1
-				curTarget = hops[hopIdx]
-				AlignPosition.Position = curTarget
-				rem = (curTarget - rootPart.Position).Magnitude
-			elseif hopIdx == #hops and rem <= 4 then
-				break
-			end
-			if AlignPosition.Parent and hopIdx == #hops and maxVelocity >= 900 and rem < 40 then
+		while not (tweennoclip ~= state.tweennoclip or not (os.clock() - now < travelTime + 2) or not (os.clock() - now < 30) or not (not not (getHumanoid().Health > 0) and not not (distanceTo(position2) > 4))) do
+			local rem = distanceTo(position2)
+			if AlignPosition.Parent and maxVelocity >= 900 and rem < 40 then
 				AlignPosition.MaxVelocity = math.clamp(rem * 8, 60, maxVelocity)
-			elseif AlignPosition.Parent and hopIdx < #hops then
-				AlignPosition.MaxVelocity = maxVelocity
 			end
 			RunService.Heartbeat:Wait()
 		end
@@ -9892,20 +9861,8 @@ do
 			if cfg.vars.movement ~= "Tween" then
 				travelTo(target, label)
 			else
-				local rp = getRootPart()
-				local dist = rp and (target - rp.Position).Magnitude or 999
-				local dy = rp and math.abs(target.Y - rp.Position.Y) or 999
-				local walked = false
-				if rp and dist <= 55 and dy <= 6 and not state.stopfasttween and rp.Position.X > -40000 and target.X > -40000 then
-					local okW = pcall(walkTo, target, 2.5, 6)
-					if okW and distanceTo(target) <= 10 then
-						walked = true
-					end
-				end
-				if not walked then
-					target += Vector3.new(0, 7, 0)
-					tweenTo(target, gentleTween)
-				end
+				target += Vector3.new(0, 7, 0)
+				tweenTo(target, gentleTween)
 			end
 
 			if distanceTo(target) > 10 then
