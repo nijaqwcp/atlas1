@@ -70927,7 +70927,11 @@ if not progression._equipBestAt or os.clock() - progression._equipBestAt > 60 th
 									if planterPriority[nextItem] then
 										continue
 									end
-									logger.log("Progression: skipping", nextItem, "- shop not accessible yet")
+									progression._shopSkipAt = progression._shopSkipAt or {}
+									if os.clock() - (progression._shopSkipAt[nextItem] or 0) >= 120 then
+										progression._shopSkipAt[nextItem] = os.clock()
+										logger.log("Progression: skipping", nextItem, "- shop not accessible yet")
+									end
 									continue
 								end
 
