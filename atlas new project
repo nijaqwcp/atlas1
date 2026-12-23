@@ -56613,10 +56613,12 @@ end
 				end
 			end
 
-			for _, mobPosition in pairs(aggroPositions) do
-				local stats = discord.stats
-				stats["Total Bug Kills"] = stats["Total Bug Kills"] + 1
-				farmFor({ ignoreprio = true, loot2 = true, loot = true, origin = mobPosition, range = 25 }, 9)
+			for mobObj, mobPosition in pairs(aggroPositions) do
+				if not (mobObj and mobObj.Parent) then
+					local stats = discord.stats
+					stats["Total Bug Kills"] = stats["Total Bug Kills"] + 1
+					farmFor({ ignoreprio = true, loot2 = true, loot = true, origin = mobPosition, range = 25 }, 9)
+				end
 			end
 		end
 
@@ -63920,9 +63922,11 @@ do
 							end
 						end
 
-						task.wait(0.5)
-						disableJumpRequests()
-						task.wait(1)
+						pcall(function()
+							local hum = getHumanoid()
+							if hum and hum.FloorMaterial ~= Enum.Material.Air then hum.Jump = true end
+						end)
+						task.wait(0.25)
 						continue
 					end
 
