@@ -56600,8 +56600,16 @@ end
 					else
 						lastAngle = nil
 					end
-					disableJumpRequests()
-					task.wait(0.2)
+					if dist < SAFE + 6 then
+						pcall(function()
+							if hum.FloorMaterial ~= Enum.Material.Air then
+								hum.Jump = true
+							end
+						end)
+					else
+						disableJumpRequests()
+					end
+					task.wait(0.15)
 				end
 			end
 
