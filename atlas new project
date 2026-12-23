@@ -56545,14 +56545,20 @@ end
 				if not field or field ~= getFieldAt(getRootPart().Position) then
 					continue
 				end
-				walkTo(position, true, 8)
 				aggroPositions[k] = HumanoidRootPart.Position
-
 				local fPos = field.Position
-				local halfX = math.max(10, (field.Size.X * 0.42))
-				local halfZ = math.max(10, (field.Size.Z * 0.42))
+				local halfX = math.max(8, field.Size.X * 0.42)
+				local halfZ = math.max(8, field.Size.Z * 0.42)
+				local SAFE = 26
+				local function segDist(a, b, p)
+					local ab = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+					local ap = Vector3.new(p.X - a.X, 0, p.Z - a.Z)
+					local len2 = ab:Dot(ab)
+					local t = len2 > 0 and math.clamp(ap:Dot(ab) / len2, 0, 1) or 0
+					return (ap - ab * t).Magnitude
+				end
+				local lastAngle = nil
 				while k.Parent and (os.clock() - now2 < 25) do
-					if not RunService.Heartbeat:Wait() then break end
 					local hum = getHumanoid()
 					local rp = getRootPart()
 					if not hum or hum.Health <= 0 or not rp then return end
@@ -56560,32 +56566,42 @@ end
 					local curT = k:FindFirstChild("Target")
 					if not curT or not curT.Value or curT.Value.Name ~= localPlayer.Name then break end
 					local mobPos = HumanoidRootPart.Parent and HumanoidRootPart.Position or aggroPositions[k]
-					if mobPos then
-						local diff = Vector3.new(rp.Position.X - mobPos.X, 0, rp.Position.Z - mobPos.Z)
-						local dist = diff.Magnitude
-						if dist < 28 then
-							local dir = (dist > 0.1) and diff.Unit or Vector3.new(1, 0, 0)
-							local evadePos = Vector3.new(
-								math.clamp(mobPos.X + dir.X * 28, fPos.X - halfX, fPos.X + halfX),
-								fPos.Y,
-								math.clamp(mobPos.Z + dir.Z * 28, fPos.Z - halfZ, fPos.Z + halfZ)
+					if not mobPos then break end
+					aggroPositions[k] = mobPos
+					local me = rp.Position
+					local dist = Vector3.new(me.X - mobPos.X, 0, me.Z - mobPos.Z).Magnitude
+					if dist < SAFE then
+						local best, bestScore, bestAngle = nil, -math.huge, nil
+						for i = 0, 15 do
+							local a = i * (math.pi / 8)
+							local cand = Vector3.new(
+								math.clamp(me.X + math.cos(a) * 18, fPos.X - halfX, fPos.X + halfX),
+								me.Y,
+								math.clamp(me.Z + math.sin(a) * 18, fPos.Z - halfZ, fPos.Z + halfZ)
 							)
-							if (evadePos - rp.Position).Magnitude < 6 then
-								-- Cornered near edge: strafe perpendicularly inside the field
-								local sign = (pineSide == "left") and -1 or 1
-								pineSide = (sign == 1) and "left" or "right"
-								evadePos = Vector3.new(
-									math.clamp(rp.Position.X - dir.Z * 20 * sign, fPos.X - halfX, fPos.X + halfX),
-									fPos.Y,
-									math.clamp(rp.Position.Z + dir.X * 20 * sign, fPos.Z - halfZ, fPos.Z + halfZ)
-								)
+							local moveLen = Vector3.new(cand.X - me.X, 0, cand.Z - me.Z).Magnitude
+							if moveLen >= 4 then
+								local endD = Vector3.new(cand.X - mobPos.X, 0, cand.Z - mobPos.Z).Magnitude
+								local passD = segDist(me, cand, mobPos)
+								local score = endD
+								if passD < math.min(dist, 10) - 0.5 then score = score - 1000 end
+								if endD < dist then score = score - 200 end
+								if lastAngle then
+									local dA = math.abs(((a - lastAngle + math.pi) % (2 * math.pi)) - math.pi)
+									score = score - dA * 3
+								end
+								if score > bestScore then best, bestScore, bestAngle = cand, score, a end
 							end
-							pcall(walkTo, evadePos, 1.2, 6)
 						end
-						aggroPositions[k] = mobPos
+						if best then
+							lastAngle = bestAngle
+							hum:MoveTo(best)
+						end
+					else
+						lastAngle = nil
 					end
 					disableJumpRequests()
-					task.wait(0.35)
+					task.wait(0.2)
 				end
 			end
 
