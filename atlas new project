@@ -74768,8 +74768,7 @@ function AtlasAZ:ApplyDynamicConfig(data, totalBees, avgLevel, hasSSA, targetTpl
 		cfg.dispensers.glue = true
 	end
 	if cfg.dispensers then
-		local inBssGroup = false
-		pcall(function() inBssGroup = localPlayer and localPlayer:IsInGroup(3982592) or false end)
+		local inBssGroup = self:IsInBssGroup()
 		if not inBssGroup then
 			cfg.dispensers.honey = false
 			cfg.dispensers.treat = false
@@ -75165,10 +75164,7 @@ function AtlasAZ:BootstrapSubsystems()
 			cfg.autoquest.autoclaim = true
 		end
 		if cfg.dispensers then
-			local inBssGroup = false
-			pcall(function()
-				inBssGroup = localPlayer and localPlayer:IsInGroup(3982592) or false
-			end)
+			local inBssGroup = self:IsInBssGroup()
 			-- Never enable group-locked dispensers if player isn't in BSS Club (3982592)
 			cfg.dispensers.honey = inBssGroup
 			cfg.dispensers.treat = inBssGroup
@@ -75519,6 +75515,31 @@ function AtlasAZ:EquipBestGear(data, targetTpl, force)
 	if bestGl and not isWorn(bestGl) then
 		safeEquip(bestGl, "Parachute")
 	end
+end
+
+-- Cached IsInGroup(3982592) check with exponential backoff to prevent Roblox HTTP 429
+function AtlasAZ:IsInBssGroup()
+	local g = self._bssGroup
+	if not g then
+		g = { member = nil, nextCheck = 0, fails = 0 }
+		self._bssGroup = g
+	end
+	if g.member == true or os.clock() < g.nextCheck then
+		return g.member == true
+	end
+	g.nextCheck = os.clock() + 60
+	local ok, member = pcall(function()
+		return localPlayer and localPlayer:IsInGroup(3982592)
+	end)
+	if ok then
+		g.member = (member == true)
+		g.fails = 0
+		g.nextCheck = os.clock() + 300
+	else
+		g.fails = g.fails + 1
+		g.nextCheck = os.clock() + math.min(60 * (2 ^ (g.fails - 1)), 600)
+	end
+	return g.member == true
 end
 
 -- Step E: Auto-Buy & Auto-Equip Gear Route (Guide 1 §4.3-4.8 & Guide 2 Commando Mode)
