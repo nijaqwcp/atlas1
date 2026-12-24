@@ -284,6 +284,9 @@ local cfg = {
 		autoBrickBuffs = false,
 		brickBuffTarget = "All 4 (Pizza)",
 		viciousPlatform = true,
+		fullConsoleEnabled = true,
+		bugWebhookEnabled = false,
+		bugWebhookUrl = "",
 		altWealthClock5 = true,
 		altGlueDispenser20 = true,
 		altViciousCrab = true,
@@ -4219,6 +4222,11 @@ end))
 
 		logger.print = function(level, textColor3, ...)
 			local args = { ... }
+			if AtlasAZ_Logger and AtlasAZ_Logger.Record then
+				local _parts = {}
+				for _i = 1, #args do _parts[_i] = tostring(args[_i]) end
+				AtlasAZ_Logger.Record(level, table.concat(_parts, " "), level == "Error" or level == "Warn")
+			end
 			local message
 
 			if level ~= "Table" then
@@ -9847,6 +9855,7 @@ do
 
 	goTo = function(target, label, gentleTween)
  if state.dev then state.dev:Record("Travel",label or tostring(target)) end
+ if AtlasAZ_Logger and AtlasAZ_Logger.LogMove then AtlasAZ_Logger.LogMove(cfg.vars.movement or "Tween", (label or tostring(target))) end
  if state.rbcCombat then state.rbcCombat.farmingTick=nil end
 		if distanceTo(target) > 10 then
 			if not state.fasttween then
@@ -78091,6 +78100,194 @@ do
 end
 
 
+-- =========================================================================
+-- ATLAS ULTIMATE A-Z: FULL CONSOLE, BUG LOG -> DISCORD WEBHOOK,
+-- AND SAFE REWARDSPOPUP DISMISS (FROM VIET69 UPDATE)
+-- =========================================================================
+
+AtlasAZ_Logger = AtlasAZ_Logger or {
+	fullLog = {},
+	bugLog = {},
+	maxFull = 200,
+	maxBugs = 100,
+	pendingBugs = {},
+	lastWebhookAt = 0,
+	webhookCooldown = 15,
+	lastMoveKey = nil,
+	lastMoveAt = 0,
+	hooksInstalled = false,
+}
+
+do
+	local function getHttpFn()
+		if type(httprequest) == "function" then return httprequest end
+		if type(request) == "function" then return request end
+		if type(http_request) == "function" then return http_request end
+		if syn and type(syn.request) == "function" then return syn.request end
+		return nil
+	end
+
+	local function nowStamp()
+		local ok, s = pcall(function() return os.date("%H:%M:%S") end)
+		return ok and s or "00:00:00"
+	end
+
+	function AtlasAZ_Logger.Record(level, msg, isBug)
+		local line = string.format("[%s] [%s] %s", nowStamp(), tostring(level or "Info"), tostring(msg or ""))
+		table.insert(AtlasAZ_Logger.fullLog, line)
+		if #AtlasAZ_Logger.fullLog > AtlasAZ_Logger.maxFull then
+			table.remove(AtlasAZ_Logger.fullLog, 1)
+		end
+		if isBug or level == "Error" or level == "Warn" then
+			table.insert(AtlasAZ_Logger.bugLog, line)
+			if #AtlasAZ_Logger.bugLog > AtlasAZ_Logger.maxBugs then
+				table.remove(AtlasAZ_Logger.bugLog, 1)
+			end
+			table.insert(AtlasAZ_Logger.pendingBugs, line)
+			if #AtlasAZ_Logger.pendingBugs > 40 then
+				table.remove(AtlasAZ_Logger.pendingBugs, 1)
+			end
+			if cfg and cfg.kaitun and cfg.kaitun.bugWebhookEnabled then
+				if (os.clock() - AtlasAZ_Logger.lastWebhookAt) >= AtlasAZ_Logger.webhookCooldown then
+					task.spawn(function()
+						pcall(AtlasAZ_Logger.SendBugWebhook, false)
+					end)
+				end
+			end
+		end
+	end
+
+	function AtlasAZ_Logger.LogMove(kind, detail)
+		if not (cfg and cfg.kaitun and cfg.kaitun.fullConsoleEnabled) then return end
+		local key = tostring(kind) .. ":" .. tostring(detail)
+		local now = os.clock()
+		if AtlasAZ_Logger.lastMoveKey == key and (now - AtlasAZ_Logger.lastMoveAt) < 1.5 then
+			return
+		end
+		AtlasAZ_Logger.lastMoveKey = key
+		AtlasAZ_Logger.lastMoveAt = now
+		local text = "[Move/" .. tostring(kind) .. "] " .. tostring(detail)
+		AtlasAZ_Logger.Record("Move", text, false)
+		if logger and type(logger.log) == "function" then
+			pcall(logger.log, text)
+		end
+	end
+
+	function AtlasAZ_Logger.GetWebhookUrl()
+		local url = cfg and cfg.kaitun and cfg.kaitun.bugWebhookUrl
+		if type(url) == "string" and string.find(url, "^https://") then
+			return url
+		end
+		local fallback = cfg and cfg.webhook and cfg.webhook.url
+		if type(fallback) == "string" and string.find(fallback, "^https://") then
+			return fallback
+		end
+		return ""
+	end
+
+	function AtlasAZ_Logger.SendBugWebhook(force)
+		local url = AtlasAZ_Logger.GetWebhookUrl()
+		if url == "" then return false, "no_webhook_url" end
+		if #AtlasAZ_Logger.pendingBugs == 0 then
+			if not force then return false, "empty" end
+			if #AtlasAZ_Logger.bugLog == 0 then return false, "empty" end
+		end
+		local now = os.clock()
+		if not force and (now - AtlasAZ_Logger.lastWebhookAt) < AtlasAZ_Logger.webhookCooldown then
+			return false, "cooldown"
+		end
+		local reqFn = getHttpFn()
+		if not reqFn then return false, "no_http" end
+
+		local batch = {}
+		if #AtlasAZ_Logger.pendingBugs > 0 then
+			for i = 1, #AtlasAZ_Logger.pendingBugs do
+				table.insert(batch, AtlasAZ_Logger.pendingBugs[i])
+			end
+			AtlasAZ_Logger.pendingBugs = {}
+		else
+			local startIdx = math.max(1, #AtlasAZ_Logger.bugLog - 20)
+			for i = startIdx, #AtlasAZ_Logger.bugLog do
+				table.insert(batch, AtlasAZ_Logger.bugLog[i])
+			end
+		end
+
+		AtlasAZ_Logger.lastWebhookAt = now
+		local content = table.concat(batch, "\n")
+		if #content > 1800 then
+			content = string.sub(content, #content - 1799)
+		end
+		local playerName = (localPlayer and localPlayer.Name) or "unknown"
+		local payload = {
+			username = "Atlas A-Z Bug Log",
+			embeds = {
+				{
+					title = "Bug Log (" .. tostring(#batch) .. " entries) - " .. playerName,
+					description = "```txt\n" .. content .. "\n```",
+					color = 15158332,
+				}
+			}
+		}
+		local ok, err = pcall(function()
+			reqFn({
+				Url = url,
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode(payload),
+			})
+		end)
+		return ok, err
+	end
+
+	-- Safe RewardsPopUp dismiss (click "Keep Old" once, wait up to 0.6s, fallback to Close())
+	function AtlasAZ_Logger.DismissRewardsPopUp(blockingGui)
+		local pg = localPlayer and localPlayer:FindFirstChild("PlayerGui")
+		local sg = pg and pg:FindFirstChild("ScreenGui")
+		local rewardsPopUp = sg and sg:FindFirstChild("RewardsPopUp")
+		if not rewardsPopUp then return end
+
+		local function waitClosed(timeout)
+			local deadline = os.clock() + timeout
+			while rewardsPopUp.Visible and (not blockingGui or not blockingGui.Visible) do
+				if os.clock() >= deadline then
+					return false
+				end
+				RunService.Heartbeat:Wait()
+			end
+			return true
+		end
+
+		if waitClosed(0) then return end
+		if input and type(input.pressButton) == "function" and rewardsPopUp:FindFirstChild("NoButton") then
+			pcall(input.pressButton, input, rewardsPopUp.NoButton, true, true)
+		end
+		if waitClosed(0.6) then return end
+		pcall(function()
+			local mod = require(ReplicatedStorage:WaitForChild("Gui"):WaitForChild("RewardsPopUp"))
+			if mod and type(mod.Close) == "function" then
+				secureCall(mod.Close)
+			end
+		end)
+	end
+
+	-- Attach ScriptContext.Error listener once to capture all runtime errors into Bug Log
+	if not AtlasAZ_Logger.hooksInstalled then
+		AtlasAZ_Logger.hooksInstalled = true
+		pcall(function()
+			local sc = game:GetService("ScriptContext")
+			sc.Error:Connect(function(message, trace)
+				local txt = tostring(message or "Unknown error")
+				if trace and trace ~= "" then
+					local firstLine = string.match(tostring(trace), "^([^\r\n]+)")
+					if firstLine then txt = txt .. " | " .. firstLine end
+				end
+				AtlasAZ_Logger.Record("Error", txt, true)
+			end)
+		end)
+	end
+end
+
+
 	local function v134()
 		if cfg.beesmas.roboparty and not (state.roboRepair and state.roboRepair:IsActive()) then
 			doRoboParty()
@@ -81261,6 +81458,8 @@ end
 
 			-- Unified SSA 40/40 section inside Progression
 			local azSSAFolder = toys.AddFolder("SSA (40/40 Roadmap)", true)
+			azSSAFolder.AddSwitch("Upgrade Star Amulet", nil, "toys", "progamulet", { Tooltip = "Auto-generate and equip next Star Amulet tier when eligible." })
+			azSSAFolder.AddSwitch("Reroll Star Amulet", nil, "toys", "progamuletreroll", { Tooltip = "Reroll Star Amulet if passive/stats do not match target." })
 			azSSAFolder.AddSwitch("Auto SSA Pipeline (29 Base + Star Egg + Basic + 10B)", nil, "kaitun", "autoSSAPipeline")
 			local azSSAStatusLbl = azSSAFolder.AddLabel("SSA Status: Scanning...")
 			local azSSAPlanLbl = azSSAFolder.AddLabel("40/40 Plan: Waiting...")
@@ -81274,6 +81473,29 @@ end
 					ui.Notify("SSA", tostring(AtlasAZ.ssaStatus or "Checked"))
 				end
 			end, 130)
+
+			-- Full Console & Bug Log -> Discord Webhook
+			local azLogFolder = toys.AddFolder("Full Console & Bug Log", true)
+			azLogFolder.AddSwitch("Full Console (Log All Actions & Movement)", nil, "kaitun", "fullConsoleEnabled")
+			azLogFolder.AddSwitch("Auto Send Bug Log to Discord Webhook", nil, "kaitun", "bugWebhookEnabled")
+			azLogFolder.AddTextBox("Bug Log Webhook URL", function(txt)
+				cfg.kaitun.bugWebhookUrl = tostring(txt or "")
+				if type(saveConfig) == "function" then pcall(saveConfig) end
+			end, nil, nil, { Clear = false, Size = 220 })
+			local azBugCountLbl = azLogFolder.AddLabel("Full: 0 | Bugs: 0")
+			azLogFolder.AddButton("Send Bug Log Now", function()
+				if AtlasAZ_Logger then
+					local ok, err = AtlasAZ_Logger.SendBugWebhook(true)
+					ui.Notify("Bug Log", ok and "Sent to Discord!" or ("Failed: " .. tostring(err)))
+				end
+			end, 140)
+			azLogFolder.AddButton("Clear Bug Log", function()
+				if AtlasAZ_Logger then
+					AtlasAZ_Logger.bugLog = {}
+					AtlasAZ_Logger.pendingBugs = {}
+					ui.Notify("Bug Log", "Cleared.")
+				end
+			end, 120)
 
 			task.spawn(function()
 				while true do
@@ -81291,6 +81513,7 @@ end
 						if azSSALbl then azSSALbl.Text = tostring(cfg.kaitun.brainSSAText) end
 						if azSSAStatusLbl then azSSAStatusLbl.Text = "SSA Status: " .. tostring(AtlasAZ and AtlasAZ.ssaStatus or "Scanning...") end
 						if azSSAPlanLbl then azSSAPlanLbl.Text = "40/40 Plan: " .. tostring(AtlasAZ and AtlasAZ.ssaPlanText or "Waiting...") end
+						if azBugCountLbl and AtlasAZ_Logger then azBugCountLbl.Text = "Full: " .. tostring(#AtlasAZ_Logger.fullLog) .. " | Bugs: " .. tostring(#AtlasAZ_Logger.bugLog) end
 					end)
 					task.wait(2)
 				end
