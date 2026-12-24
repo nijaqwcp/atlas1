@@ -287,6 +287,8 @@ local cfg = {
 		fullConsoleEnabled = true,
 		bugWebhookEnabled = false,
 		bugWebhookUrl = "",
+		localDashboardEnabled = true,
+		localDashboardUrl = "http://127.0.0.1:8787",
 		altWealthClock5 = true,
 		altGlueDispenser20 = true,
 		altViciousCrab = true,
@@ -4318,7 +4320,7 @@ end))
 							httprequest({
 								Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = cfg.webhook.key },
 								Method = "POST",
-								Url = "https://api.gumtune.net/logs/batch_new",
+								Url = "http://127.0.0.1:8787/logs/batch_new",
 								Body = HttpService:JSONEncode({ roblox_account_id = tostring(localPlayer.UserId), logs = payloadLogs }),
 							}, "Failed to send logs to dashboard:")
 						end)
@@ -8009,7 +8011,7 @@ end))
 						httprequest({
 							Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = cfg.webhook.key },
 							Method = "POST",
-							Url = "https://api.gumtune.net/logs/batch_new",
+							Url = "http://127.0.0.1:8787/logs/batch_new",
 							Body = HttpService:JSONEncode({ roblox_account_id = tostring(localPlayer.UserId), logs = logEntries }),
 						}, "Failed to send logs to dashboard:")
 					end
@@ -8039,7 +8041,7 @@ end))
 							httprequest({
 								Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = cfg.webhook.key },
 								Method = "POST",
-								Url = "https://api.gumtune.net/logs/batch_new",
+								Url = "http://127.0.0.1:8787/logs/batch_new",
 								Body = HttpService:JSONEncode({ roblox_account_id = tostring(localPlayer.UserId), logs = logEntries }),
 							}, "Failed to send logs to dashboard:")
 						end
@@ -46494,7 +46496,7 @@ Content-Disposition: form-data; name="payload_json"
 				httprequest({
 					Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = cfg.webhook.key },
 					Method = "POST",
-					Url = "https://api.gumtune.net/graph",
+					Url = "http://127.0.0.1:8787/graph",
 					Body = HttpService:JSONEncode(copy),
 				}, "Failed to send graph to dashboard:")
 			end)
@@ -46703,7 +46705,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 		local ok, result = pcall(function()
 			local response = http_request({
 				Method = "GET",
-				Url = "https://api.gumtune.net/accounts/" .. tostring(localPlayer.UserId),
+				Url = "http://127.0.0.1:8787/accounts/" .. tostring(localPlayer.UserId),
 				Headers = { ["X-API-Key"] = cfg.webhook.key },
 			})
 
@@ -46714,7 +46716,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			if not httprequest({
 				Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = cfg.webhook.key },
 				Method = "POST",
-				Url = "https://api.gumtune.net/accounts",
+				Url = "http://127.0.0.1:8787/accounts",
 				Body = HttpService:JSONEncode({ roblox_account_id = tostring(localPlayer.UserId), roblox_account_name = localPlayer.Name }),
 			}, "Failed to create account in dashboard:") then
 				return
@@ -47335,7 +47337,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			httprequest({
 				Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = cfg.webhook.key },
 				Method = "POST",
-				Url = "https://api.gumtune.net/macro-stats",
+				Url = "http://127.0.0.1:8787/macro-stats",
 				Body = HttpService:JSONEncode(payload),
 			}, "Failed to send macro stats to dashboard:")
 
@@ -47379,7 +47381,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			httprequest({
 				Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = cfg.webhook.key },
 				Method = "POST",
-				Url = "https://api.gumtune.net/inventory",
+				Url = "http://127.0.0.1:8787/inventory",
 				Body = HttpService:JSONEncode(inventoryPayload),
 			}, "Failed to send inventory to dashboard:")
 
@@ -47559,7 +47561,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			httprequest({
 				Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = cfg.webhook.key },
 				Method = "POST",
-				Url = "https://api.gumtune.net/hive-state",
+				Url = "http://127.0.0.1:8787/hive-state",
 				Body = HttpService:JSONEncode(hivePayload),
 			}, "Failed to send hive state to dashboard:")
 
@@ -47579,7 +47581,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			httprequest({
 				Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = cfg.webhook.key },
 				Method = "POST",
-				Url = "https://api.gumtune.net/sticker-index",
+				Url = "http://127.0.0.1:8787/sticker-index",
 				Body = HttpService:JSONEncode(stickerPayload),
 			}, "Failed to send sticker index to dashboard:")
 		end)
@@ -78285,6 +78287,125 @@ do
 			end)
 		end)
 	end
+
+	-- Standalone Local Rust Dashboard sync (no gumtune.net or API key needed)
+	function AtlasAZ_Logger.GetDashboardUrl()
+		local u = cfg and cfg.kaitun and cfg.kaitun.localDashboardUrl
+		if type(u) == "string" and u ~= "" then
+			return (string.gsub(u, "/+$", ""))
+		end
+		return "http://127.0.0.1:8787"
+	end
+
+	function AtlasAZ_Logger.SendLocalSnapshot()
+		if not (cfg and cfg.kaitun and cfg.kaitun.localDashboardEnabled) then return false end
+		local reqFn = getHttpFn()
+		if not reqFn or not localPlayer then return false end
+		local base = AtlasAZ_Logger.GetDashboardUrl()
+		local uid = tostring(localPlayer.UserId)
+		local uname = tostring(localPlayer.Name)
+		local cs = localPlayer:FindFirstChild("CoreStats")
+		local totalHoney = cs and cs:FindFirstChild("Honey") and tonumber(cs.Honey.Value) or 0
+		local startHoney = (state and tonumber(state.honeyatstart)) or totalHoney
+		local sessionHoney = math.max(0, totalHoney - startHoney)
+		local elapsed = math.max(1, os.clock() - ((state and tonumber(state.start)) or os.clock()))
+		local hph = (sessionHoney / elapsed) * 3600
+
+		local function postJson(path, body)
+			pcall(function()
+				reqFn({
+					Url = base .. path,
+					Method = "POST",
+					Headers = { ["Content-Type"] = "application/json" },
+					Body = HttpService:JSONEncode(body),
+				})
+			end)
+		end
+
+		postJson("/accounts", {
+			roblox_account_id = uid,
+			roblox_account_name = uname,
+			status = (AtlasAZ and AtlasAZ.lastAction) or (cfg.kaitun and cfg.kaitun.statusText) or "Active",
+		})
+		postJson("/macro-stats", {
+			roblox_account_id = uid,
+			honey_per_hour = hph,
+			session_honey = sessionHoney,
+			total_honey = totalHoney,
+			status = (AtlasAZ and AtlasAZ.lastAction) or (cfg.kaitun and cfg.kaitun.statusText) or "Active",
+			team = (AtlasAZ and AtlasAZ.resolvedTeam) or (cfg.kaitun and cfg.kaitun.team) or "Auto Detect",
+			stage = (AtlasAZ and AtlasAZ.stageName) or "",
+			field = (cfg.autofarm and cfg.autofarm.field1) or "",
+		})
+		postJson("/graph", {
+			roblox_account_id = uid,
+			honey_per_hour = hph,
+		})
+
+		local okD, data = pcall(function() return gameApi and gameApi.Cache and gameApi:Cache() end)
+		if okD and type(data) == "table" then
+			if type(data.Eggs) == "table" then
+				local inv = { roblox_account_id = uid }
+				for k, v in pairs(data.Eggs) do
+					if type(v) == "number" and v > 0 then
+						inv[tostring(k)] = v
+					end
+				end
+				postJson("/inventory", inv)
+			end
+			if type(data.Honeycomb) == "table" then
+				local counts = { roblox_account_id = uid, bees = 0, gifted = 0 }
+				local lvSum, n = 0, 0
+				for _, cell in pairs(data.Honeycomb) do
+					if type(cell) == "table" and cell.Type then
+						counts.bees = counts.bees + 1
+						if cell.Gifted then counts.gifted = counts.gifted + 1 end
+						local lv = tonumber(cell.Lvl) or 1
+						lvSum = lvSum + lv
+						n = n + 1
+						counts[tostring(cell.Type)] = (counts[tostring(cell.Type)] or 0) + 1
+					end
+				end
+				counts.avg_level = (n > 0) and (lvSum / n) or 0
+				postJson("/hive-state", counts)
+			end
+		end
+
+		-- Flush recent logs + bugs
+		local logsPayload = {}
+		local lastIdx = AtlasAZ_Logger._dashSentCount or 0
+		if #AtlasAZ_Logger.fullLog < lastIdx then lastIdx = 0 end
+		for i = lastIdx + 1, #AtlasAZ_Logger.fullLog do
+			local line = AtlasAZ_Logger.fullLog[i]
+			local lv = "info"
+			if string.find(line, "%[Error%]") then lv = "error"
+			elseif string.find(line, "%[Warn%]") then lv = "warning" end
+			table.insert(logsPayload, {
+				timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+				log_level = lv,
+				content = line,
+			})
+		end
+		AtlasAZ_Logger._dashSentCount = #AtlasAZ_Logger.fullLog
+		if #logsPayload > 0 then
+			postJson("/logs/batch_new", {
+				roblox_account_id = uid,
+				logs = logsPayload,
+			})
+		end
+		return true
+	end
+
+	if not _G.AtlasAZ_LocalDashStarted then
+		_G.AtlasAZ_LocalDashStarted = true
+		task.spawn(function()
+			while true do
+				task.wait(15)
+				if state and state.stop then break end
+				pcall(AtlasAZ_Logger.SendLocalSnapshot)
+			end
+		end)
+	end
 end
 
 
@@ -82495,7 +82616,7 @@ rbcUpgradeFolder.AddSwitch("Auto Upgrade Thông Minh", nil, "rbc", "smartupgrade
 				dashboardFolder.AddLabel("Made by rosegoldisntgay")
 
 				dashboardFolder.AddButton("Copy Link", function()
-					setclipboard("https://gumtune.net")
+					setclipboard("http://127.0.0.1:8787")
 					ui.Notify("Dashboard", "Copied dashboard link to clipboard")
 				end, 86)
 
