@@ -75243,18 +75243,45 @@ function AtlasAZ:BootstrapSubsystems()
 	end)
 end
 
--- Step B: Auto-Redeem All 8 Guide 2 Codes
+-- Step B: Auto-Redeem All 8 Guide 2 Codes (persisted per UserId so reload/hop never re-redeems)
 function AtlasAZ:RedeemGuideCodes()
 	if self.codesRedeemed or not (cfg and cfg.kaitun and cfg.kaitun.autoRedeemCodes) then return end
 	self.codesRedeemed = true
-	self.lastAction = "Redeeming Guide 2 starter codes..."
+	local uid = tostring((localPlayer and localPlayer.UserId) or "0")
+	local flagPath = "atlas/redeemed_codes_" .. uid .. ".json"
+	local redeemedMap = {}
+	pcall(function()
+		if isfile and readfile and isfile(flagPath) then
+			local decoded = HttpService:JSONDecode(readfile(flagPath))
+			if type(decoded) == "table" then
+				redeemedMap = decoded
+			end
+		end
+	end)
+	local toRedeem = {}
+	for _, code in ipairs(GUIDE_2_CODES) do
+		if not redeemedMap[code] then
+			table.insert(toRedeem, code)
+		end
+	end
+	if #toRedeem == 0 then
+		return
+	end
+	self.lastAction = "Redeeming " .. tostring(#toRedeem) .. " new starter codes..."
 	task.spawn(function()
-		for _, code in ipairs(GUIDE_2_CODES) do
+		for _, code in ipairs(toRedeem) do
 			pcall(function()
 				gameApi:Event("PromoCodeEvent", code)
 			end)
+			redeemedMap[code] = true
 			task.wait(0.8)
 		end
+		pcall(function()
+			if writefile then
+				if isfolder and makefolder and not isfolder("atlas") then makefolder("atlas") end
+				writefile(flagPath, HttpService:JSONEncode(redeemedMap))
+			end
+		end)
 	end)
 end
 
