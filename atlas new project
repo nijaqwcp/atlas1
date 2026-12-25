@@ -77070,6 +77070,40 @@ function AtlasAZ_BrickBuffs:WatchWorld()
 	end
 end
 
+function AtlasAZ_BrickBuffs:ForceReset(timeoutSec)
+	timeoutSec = timeoutSec or 6
+	local char = localPlayer and localPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return false
+	end
+	self:StopTween()
+	local done = false
+	local conn
+	conn = localPlayer.CharacterAdded:Connect(function()
+		done = true
+		if conn then conn:Disconnect() end
+	end)
+	pcall(function() hum.Health = 0 end)
+	task.wait(0.4)
+	if not done and hum and hum.Parent and hum.Health > 0 then
+		pcall(function() hum:ChangeState(Enum.HumanoidStateType.Dead) end)
+		pcall(function()
+			if char and char.Parent then char:BreakJoints() end
+		end)
+	end
+	local t0 = os.clock()
+	while not done and (os.clock() - t0) < timeoutSec do
+		task.wait(0.1)
+	end
+	if conn and conn.Connected then conn:Disconnect() end
+	if localPlayer and localPlayer.Character then
+		pcall(function() localPlayer.Character:WaitForChild("HumanoidRootPart", 5) end)
+	end
+	task.wait(0.4)
+	return done
+end
+
 function AtlasAZ_BrickBuffs:Stop(returnHome)
 	if not self.running then return end
 	self.running = false
@@ -77080,25 +77114,10 @@ function AtlasAZ_BrickBuffs:Stop(returnHome)
 	-- Reset character after finishing Brick Buffs so all bees return cleanly to the hive
 	if returnHome ~= false then
 		pcall(function()
-			local char = localPlayer and localPlayer.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if hum and hum.Health > 0 then
-				self.status = "Resetting character so bees return to hive..."
-				if AtlasAZ then AtlasAZ.lastAction = self.status end
-				hum.Health = 0
-				local done = false
-				local conn
-				conn = localPlayer.CharacterAdded:Connect(function()
-					done = true
-					if conn then conn:Disconnect() end
-				end)
-				local t0 = os.clock()
-				while not done and (os.clock() - t0) < 6 do
-					task.wait(0.1)
-				end
-				if conn and conn.Connected then conn:Disconnect() end
-				task.wait(0.5)
-			else
+			self.status = "Resetting character so bees return to hive..."
+			if AtlasAZ then AtlasAZ.lastAction = self.status end
+			local ok = self:ForceReset(6)
+			if not ok then
 				self:Teleport((self.startCF or self.homeCF) + Vector3.new(0, 3, 0))
 			end
 		end)
@@ -77249,23 +77268,14 @@ function AtlasAZ_BrickBuffs:Start()
 		end
 	end)
 
-	-- Bag-full reset loop
+	-- Bag-full reset loop (always resets character instead of flying back to convert)
 	task.spawn(function()
 		while self.running do
-			if not self.buying and not self:HasSpace() then
-				local c = localPlayer and localPlayer.Character
-				local hum = c and c:FindFirstChild("Humanoid")
-				if hum and hum.Health > 0 then
-					self:StopTween()
-					hum.Health = 0
-					local newChar = localPlayer.CharacterAdded:Wait()
-					if newChar then
-						pcall(function() newChar:WaitForChild("HumanoidRootPart", 5) end)
-					end
-					task.wait(0.2)
-				end
+			if not self:HasSpace() then
+				self.buying = false
+				self:ForceReset(6)
 			end
-			task.wait(0.5)
+			task.wait(0.4)
 		end
 	end)
 
