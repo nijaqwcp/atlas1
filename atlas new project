@@ -78465,10 +78465,97 @@ do
 			if localPlayer.Character then
 				task.spawn(hookCharacter, localPlayer.Character)
 			end
+			local lastDeathTime = 0
 			localPlayer.CharacterAdded:Connect(function(c)
+				local root = c:WaitForChild("HumanoidRootPart", 5)
+				local posTxt = root and string.format("%.0f,%.0f,%.0f", root.Position.X, root.Position.Y, root.Position.Z) or "?"
+				if lastDeathTime > 0 then
+					emitDetail("Info", string.format("[Respawn] Hồi sinh sau %.1fs | Pos: %s", os.clock() - lastDeathTime, posTxt), false)
+				else
+					emitDetail("Info", string.format("[Respawn] Character loaded | Pos: %s", posTxt), false)
+				end
 				task.spawn(hookCharacter, c)
 			end)
+			localPlayer.CharacterRemoving:Connect(function()
+				lastDeathTime = os.clock()
+			end)
+			pcall(function()
+				localPlayer.Idled:Connect(function(sec)
+					emitDetail("Warn", string.format("[Idle] Player Idled %.0fs (anti-AFK check)", tonumber(sec) or 0), false)
+				end)
+			end)
 		end
+
+		pcall(function()
+			local gs = game:GetService("GuiService")
+			gs.ErrorMessageChanged:Connect(function(msg)
+				if msg and msg ~= "" then
+					emitDetail("Error", "[Disconnect/GuiError] " .. tostring(msg), true)
+				end
+			end)
+		end)
+
+		-- Comprehensive background state watcher: ActionChange, BagFull, ConvertComplete, periodic Honey/HPH summary
+		task.spawn(function()
+			local lastAction = nil
+			local lastBagFull = false
+			local lastBagPct = 0
+			local lastSummary = os.clock()
+			local lastH = 0
+			local fmtNum = function(n)
+				n = tonumber(n) or 0
+				if n >= 1e12 then return string.format("%.2fT", n / 1e12) end
+				if n >= 1e9 then return string.format("%.2fB", n / 1e9) end
+				if n >= 1e6 then return string.format("%.2fM", n / 1e6) end
+				if n >= 1e3 then return string.format("%.1fK", n / 1e3) end
+				return tostring(math.floor(n))
+			end
+			while true do
+				task.wait(2)
+				if state and state.stop then break end
+				pcall(function()
+					-- 1. Decision/Action timeline
+					local act = AtlasAZ and AtlasAZ.lastAction
+					if act and act ~= "" and act ~= lastAction then
+						lastAction = act
+						AtlasAZ_Logger.Record("Action", "[Action] " .. tostring(act), false)
+					end
+
+					-- 2. Bag full & convert complete tracking
+					local cs = localPlayer and localPlayer:FindFirstChild("CoreStats")
+					local pollenObj = cs and cs:FindFirstChild("Pollen")
+					local capObj = cs and cs:FindFirstChild("Capacity")
+					local honeyObj = cs and cs:FindFirstChild("Honey")
+					local pollen = pollenObj and tonumber(pollenObj.Value) or 0
+					local cap = capObj and math.max(1, tonumber(capObj.Value) or 1) or 1
+					local honey = honeyObj and tonumber(honeyObj.Value) or 0
+					local pct = (pollen / cap) * 100
+					local isFull = pct >= 99.5
+					if isFull and not lastBagFull then
+						emitDetail("Info", string.format("[BagFull] %s / %s (100%%) | Field: %s", fmtNum(pollen), fmtNum(cap), tostring(cfg and cfg.autofarm and cfg.autofarm.field1 or "?")), false)
+					end
+					if lastBagPct >= 90 and pct <= 5 then
+						local gained = math.max(0, honey - lastH)
+						emitDetail("Info", string.format("[ConvertDone] Túi đã xả (%.0f%% -> %.0f%%) | Honey +%s", lastBagPct, pct, fmtNum(gained)), false)
+					end
+					lastBagFull = isFull
+					lastBagPct = pct
+					if pct <= 5 then lastH = honey end
+
+					-- 3. Periodic 60s telemetry snapshot
+					if (os.clock() - lastSummary) >= 60 then
+						lastSummary = os.clock()
+						local startH = (state and tonumber(state.honeyatstart)) or honey
+						local sess = math.max(0, honey - startH)
+						local elapsed = math.max(1, os.clock() - ((state and tonumber(state.start)) or os.clock()))
+						local hph = (sess / elapsed) * 3600
+						local fieldTxt = (cfg and cfg.autofarm and cfg.autofarm.field1) or "?"
+						local brickTxt = (AtlasAZ_BrickBuffs and AtlasAZ_BrickBuffs.running) and (" | Brick: " .. tostring(AtlasAZ_BrickBuffs.status)) or ""
+						emitDetail("Info", string.format("[Stats] Honey: %s (+%s) | HPH: %s/h | Bag: %.0f%% | Field: %s%s", fmtNum(honey), fmtNum(sess), fmtNum(hph), pct, tostring(fieldTxt), brickTxt), false)
+					end
+				end)
+			end
+		end)
 	end
 
 	-- Standalone Local Rust Dashboard sync (no gumtune.net or API key needed)
