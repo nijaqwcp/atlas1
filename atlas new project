@@ -77195,6 +77195,7 @@ function AtlasAZ_BrickBuffs:Stop(returnHome)
 	if not self.running then return end
 	self.running = false
 	self.buying = false
+	self.buyFails = {}
 	self:StopTween()
 	self:UnlockArea()
 	self:ClearConns()
@@ -77431,14 +77432,21 @@ function AtlasAZ_BrickBuffs:Start()
 			if bricks >= def.cost then
 				self.buying = true
 				self:StopTween()
-				self:UnlockArea()
+				-- Disconnect lockConn but KEEP the safety floor so character never falls out while buying
+				if self.lockConn then
+					pcall(function() self.lockConn:Disconnect() end)
+					self.lockConn = nil
+				end
+				if not self.floorPart or not self.floorPart.Parent then
+					self:CreateFloor()
+				end
 				self.status = "Buying " .. def.name .. string.format(" (%d/%d bricks)", bricks, def.cost)
 				if AtlasAZ then AtlasAZ.lastAction = self.status end
 
 				local started = tick()
 				local bought = false
 				local missingBtnCount = 0
-				while self.running and (tick() - started) < 15 do
+				while self.running and (tick() - started) < 20 do
 					if self:HasBuff(def.icon) then
 						bought = true
 						break
@@ -77464,14 +77472,14 @@ function AtlasAZ_BrickBuffs:Start()
 						task.wait(0.35)
 					else
 						missingBtnCount = missingBtnCount + 1
-						-- Avoid ping-pong teleporting: only move to farmPos once, then wait peacefully for streaming
 						local char = localPlayer and localPlayer.Character
 						local root = char and char:FindFirstChild("HumanoidRootPart")
+						local posTxt = root and string.format("%.0f,%.0f,%.0f", root.Position.X, root.Position.Y, root.Position.Z) or "nil"
 						if missingBtnCount == 1 and root and (root.Position - self.farmPos).Magnitude > 300 then
 							self:Teleport(CFrame.new(self.farmPos) + Vector3.new(0, 5, 0))
 						end
-						if missingBtnCount >= 6 then
-							brickLogOnce("no_btn_stop_" .. def.name, "ClassicMinigame / TycoonButtons not loaded -> stopping Brick Buffs cleanly (no teleport spam)")
+						if missingBtnCount >= 12 then
+							brickLogOnce("no_btn_stop_" .. def.name, "ClassicMinigame / TycoonButtons not loaded at Pos " .. posTxt .. " -> stopping Brick Buffs cleanly")
 							self.buyFails[def.name] = 3
 							break
 						end
