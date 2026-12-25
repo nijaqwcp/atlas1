@@ -78413,6 +78413,7 @@ do
 		end
 
 		local function emitDetail(level, msg, isBug)
+			if not (cfg and cfg.kaitun and cfg.kaitun.fullConsoleEnabled) then return end
 			AtlasAZ_Logger.Record(level, msg, isBug)
 			if level == "Warn" or level == "Error" then
 				if logger and type(logger.warn) == "function" then
@@ -78515,6 +78516,10 @@ do
 				if state and state.stop then break end
 				pcall(function()
 					-- 1. Decision/Action timeline
+					if not (cfg and cfg.kaitun and cfg.kaitun.fullConsoleEnabled) then
+						lastAction = AtlasAZ and AtlasAZ.lastAction
+						return
+					end
 					local act = AtlasAZ and AtlasAZ.lastAction
 					if act and act ~= "" and act ~= lastAction then
 						lastAction = act
