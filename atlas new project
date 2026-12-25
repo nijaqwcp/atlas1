@@ -1376,9 +1376,20 @@ httprequest = function(requestOptions, v25)
 		task.wait()
 		logger.warn(result)
 	elseif not result.Headers or not result.Headers["Content-Type"] or not string.find(result.Headers["Content-Type"], "text/html") then
-		logger.warn(v25, result.StatusCode, "-", result.Body or result.StatusMessage)
+		local _lbl = v25 or (type(requestOptions) == "table" and tostring(requestOptions.Url or "http")) or "http"
+		local _sc = tonumber(result.StatusCode) or 0
+		if _sc == 0 then
+			_G._AtlasAZ_Http0Log = _G._AtlasAZ_Http0Log or {}
+			local _now = os.clock()
+			if not _G._AtlasAZ_Http0Log[_lbl] or (_now - _G._AtlasAZ_Http0Log[_lbl]) >= 60 then
+				_G._AtlasAZ_Http0Log[_lbl] = _now
+				logger.warn("[HTTP] Cannot connect:", _lbl, "(status 0)")
+			end
+		else
+			logger.warn(_lbl, _sc, "-", result.Body or result.StatusMessage)
+		end
 	else
-		logger.warn(v25, result.StatusCode)
+		logger.warn(v25 or (type(requestOptions) == "table" and tostring(requestOptions.Url or "http")) or "http", result.StatusCode)
 	end
 end
 
@@ -78372,6 +78383,92 @@ do
 				AtlasAZ_Logger.Record("Error", txt, true)
 			end)
 		end)
+
+		-- Detailed Character Death (Mob Kill) & Damage Watcher
+		local function getNearbyMobsText(rootPos, maxDist)
+			maxDist = maxDist or 60
+			local list = {}
+			pcall(function()
+				local monsters = workspace:FindFirstChild("Monsters")
+				if not monsters then return end
+				for _, m in ipairs(monsters:GetChildren()) do
+					if m:IsA("Model") then
+						local mp = m.PrimaryPart or m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart")
+						if mp then
+							local d = (mp.Position - rootPos).Magnitude
+							if d <= maxDist then
+								table.insert(list, { name = m.Name, dist = d })
+							end
+						end
+					end
+				end
+			end)
+			table.sort(list, function(a, b) return a.dist < b.dist end)
+			if #list == 0 then return "none within " .. tostring(maxDist) .. "m" end
+			local parts = {}
+			for i = 1, math.min(3, #list) do
+				table.insert(parts, string.format("%s (%.1fm)", list[i].name, list[i].dist))
+			end
+			return table.concat(parts, ", ")
+		end
+
+		local function emitDetail(level, msg, isBug)
+			AtlasAZ_Logger.Record(level, msg, isBug)
+			if level == "Warn" or level == "Error" then
+				if logger and type(logger.warn) == "function" then
+					pcall(logger.warn, msg)
+				end
+			else
+				if logger and type(logger.log) == "function" then
+					pcall(logger.log, msg)
+				end
+			end
+		end
+
+		local function hookCharacter(char)
+			if not char then return end
+			local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+			if not hum then return end
+			local lastHp = hum.Health
+			local lastDmgLog = 0
+			local diedLogged = false
+
+			hum.HealthChanged:Connect(function(hp)
+				local delta = lastHp - hp
+				if hp > 0 and delta >= 20 then
+					local now = os.clock()
+					if (now - lastDmgLog) >= 3 then
+						lastDmgLog = now
+						local root = char:FindFirstChild("HumanoidRootPart")
+						local mobsTxt = root and getNearbyMobsText(root.Position, 50) or "unknown"
+						local posTxt = root and string.format("%.0f,%.0f,%.0f", root.Position.X, root.Position.Y, root.Position.Z) or "?"
+						emitDetail("Warn", string.format("[Damage] -%.0f HP (%.0f -> %.0f / %.0f) | Mobs: %s | Pos: %s", delta, lastHp, hp, hum.MaxHealth, mobsTxt, posTxt), false)
+					end
+				end
+				lastHp = hp
+			end)
+
+			hum.Died:Connect(function()
+				if diedLogged then return end
+				diedLogged = true
+				local root = char:FindFirstChild("HumanoidRootPart")
+				local mobsTxt = root and getNearbyMobsText(root.Position, 65) or "unknown"
+				local posTxt = root and string.format("%.0f,%.0f,%.0f", root.Position.X, root.Position.Y, root.Position.Z) or "?"
+				local actionTxt = (AtlasAZ and AtlasAZ.lastAction) or "idle"
+				local fieldTxt = (cfg and cfg.autofarm and cfg.autofarm.field1) or "?"
+				local brickTxt = (AtlasAZ_BrickBuffs and AtlasAZ_BrickBuffs.running) and " [BrickBuffs]" or ""
+				emitDetail("Warn", string.format("[Death]%s Nhân vật chết | Gần mobs: %s | Pos: %s | Field: %s | Action: %s", brickTxt, mobsTxt, posTxt, tostring(fieldTxt), tostring(actionTxt)), true)
+			end)
+		end
+
+		if localPlayer then
+			if localPlayer.Character then
+				task.spawn(hookCharacter, localPlayer.Character)
+			end
+			localPlayer.CharacterAdded:Connect(function(c)
+				task.spawn(hookCharacter, c)
+			end)
+		end
 	end
 
 	-- Standalone Local Rust Dashboard sync (no gumtune.net or API key needed)
