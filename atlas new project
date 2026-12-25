@@ -77437,6 +77437,7 @@ function AtlasAZ_BrickBuffs:Start()
 
 				local started = tick()
 				local bought = false
+				local missingBtnCount = 0
 				while self.running and (tick() - started) < 15 do
 					if self:HasBuff(def.icon) then
 						bought = true
@@ -77444,6 +77445,7 @@ function AtlasAZ_BrickBuffs:Start()
 					end
 					local btn, enabledObj = self:FindBuyButton(def)
 					if btn then
+						missingBtnCount = 0
 						if enabledObj and enabledObj:IsA("BoolValue") and enabledObj.Value == false then
 							-- Server disabled button -> buff purchased or unavailable this server
 							bought = true
@@ -77461,9 +77463,19 @@ function AtlasAZ_BrickBuffs:Start()
 						end
 						task.wait(0.35)
 					else
-						-- Keep character at Classic Minigame area so StreamingEnabled loads ClassicMinigame/TycoonButtons
-						self:Teleport(CFrame.new(self.farmPos) + Vector3.new(0, 5, 0))
-						task.wait(0.6)
+						missingBtnCount = missingBtnCount + 1
+						-- Avoid ping-pong teleporting: only move to farmPos once, then wait peacefully for streaming
+						local char = localPlayer and localPlayer.Character
+						local root = char and char:FindFirstChild("HumanoidRootPart")
+						if missingBtnCount == 1 and root and (root.Position - self.farmPos).Magnitude > 300 then
+							self:Teleport(CFrame.new(self.farmPos) + Vector3.new(0, 5, 0))
+						end
+						if missingBtnCount >= 6 then
+							brickLogOnce("no_btn_stop_" .. def.name, "ClassicMinigame / TycoonButtons not loaded -> stopping Brick Buffs cleanly (no teleport spam)")
+							self.buyFails[def.name] = 3
+							break
+						end
+						task.wait(0.8)
 					end
 				end
 
