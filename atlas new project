@@ -4119,6 +4119,55 @@ end))
 		clone.Parent = Frame8
 
 		do
+			local copyBtn = Instance.new("TextButton")
+			copyBtn.Name = "AtlasAZ_CopyLogBtn"
+			copyBtn.Size = UDim2.new(0, 68, 0, 18)
+			copyBtn.AnchorPoint = Vector2.new(1, 0.5)
+			copyBtn.Position = UDim2.new(1, -28, 0.5, 0)
+			copyBtn.BackgroundColor3 = Color3.fromRGB(45, 70, 110)
+			copyBtn.BorderSizePixel = 0
+			copyBtn.Font = Enum.Font.SourceSansBold
+			copyBtn.TextSize = 12
+			copyBtn.TextColor3 = Color3.fromRGB(235, 242, 255)
+			copyBtn.Text = "Copy Log"
+			copyBtn.ZIndex = 20
+			copyBtn.AutoButtonColor = true
+			local cbCorner = Instance.new("UICorner")
+			cbCorner.CornerRadius = UDim.new(0, 4)
+			cbCorner.Parent = copyBtn
+			copyBtn.Parent = clone
+			copyBtn.MouseButton1Click:Connect(function()
+				local lines = {}
+				for _, child in ipairs(Frame8:GetDescendants()) do
+					if child:IsA("TextLabel") and child ~= clone.Title and child.Parent and child.Parent:IsA("ScrollingFrame") then
+						if child.Text and child.Text ~= "" then
+							table.insert(lines, child.Text)
+						end
+					end
+				end
+				if #lines == 0 and AtlasAZ_Logger and type(AtlasAZ_Logger.fullLog) == "table" then
+					lines = AtlasAZ_Logger.fullLog
+				end
+				local clipText = table.concat(lines, "\n")
+				local clipFn = setclipboard or toclipboard or (syn and syn.write_clipboard)
+				if type(clipFn) == "function" then
+					pcall(clipFn, clipText)
+					copyBtn.Text = "Copied!"
+					copyBtn.BackgroundColor3 = Color3.fromRGB(40, 140, 85)
+				else
+					copyBtn.Text = "No Clip"
+					copyBtn.BackgroundColor3 = Color3.fromRGB(160, 60, 60)
+				end
+				task.delay(1.5, function()
+					if copyBtn and copyBtn.Parent then
+						copyBtn.Text = "Copy Log"
+						copyBtn.BackgroundColor3 = Color3.fromRGB(45, 70, 110)
+					end
+				end)
+			end)
+		end
+
+		do
 			local cPath = "atlas/ui_console_layout.json"
 			local cToken = 0
 			pcall(function()
